@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>设置 - 划词商机宝</title>
+    <link rel="stylesheet" href="../lib/history.css" />
+    <style>
+      body {
+        font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+        max-width: 560px;
+        margin: 40px auto;
+        padding: 0 16px;
+        color: #1f2937;
+      }
+      h1 { font-size: 20px; }
+      .field { margin: 18px 0; }
+      label { display: block; font-size: 13px; color: #4b5563; margin-bottom: 6px; }
+      input, select, textarea {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+        font-size: 14px;
+      }
+      input:focus, select:focus, textarea:focus { outline: 2px solid #2563eb33; border-color: #2563eb; }
+      input.locked { background: #f9fafb; color: #6b7280; }
+      textarea { resize: vertical; min-height: 180px; line-height: 1.6; font-family: inherit; }
+      .counter { margin-top: 4px; text-align: right; font-size: 12px; color: #9ca3af; }
+      .key-row { display: flex; gap: 8px; }
+      .key-row input { flex: 1; }
+      .key-toggle {
+        white-space: nowrap; padding: 8px 12px; font-size: 13px;
+        border: 1px solid #d1d5db; border-radius: 6px; background: #f9fafb;
+        color: #4b5563; cursor: pointer;
+      }
+      .key-toggle:hover { border-color: #2563eb; color: #2563eb; }
+      .build { margin-top: 28px; font-size: 11px; color: #cbd5e1; }
+      .row { display: flex; gap: 10px; margin-top: 20px; }
+      button {
+        padding: 8px 18px;
+        border: none;
+        border-radius: 6px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      .primary { background: #2563eb; color: #fff; }
+      #test-btn { background: #e5e7eb; color: #1f2937; }
+      button:disabled { opacity: 0.5; cursor: default; }
+      #status {
+        display: none;
+        margin-top: 12px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        font-weight: 600;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      #status.ok { display: block; background: #dcfce7; color: #15803d; }
+      #status.err { display: block; background: #fee2e2; color: #b91c1c; }
+      .hint { font-size: 12px; color: #6b7280; margin-top: 6px; }
+      /* 标题下方的关于信息：名称 + 版本 + 作者 */
+      .byline { margin: 4px 0 0; font-size: 13px; color: #374151; }
+    </style>
+  </head>
+  <body>
+    <h1>设置 - 划词商机宝</h1>
+    <p class="byline" id="about-line">划词商机宝 v0.1.0 · 作者：Leo</p>
+    <p class="hint">分析能力由 <b>DeepSeek</b> 提供：接口地址与模型已自动配置（deepseek-chat），您只需填写 API 密钥。密钥仅保存在本机，不会上传。</p>
+
+    <div class="field">
+      <label for="access-key">
+        DeepSeek API 密钥（仅保存在本机，不会上传）
+        <a id="key-link" href="#" target="_blank" rel="noopener noreferrer" style="display:none; margin-left: 8px; color: #2563eb; font-size: 12px;">获取 API 密钥 ↗</a>
+      </label>
+      <div class="key-row">
+        <input id="access-key" type="password" autocomplete="off" />
+        <button type="button" id="key-toggle" class="key-toggle" title="显示/隐藏密钥">显示</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <button id="test-btn">测试连接</button>
+      <button id="save-btn" class="primary">保存</button>
+    </div>
+
+    <div id="status"></div>
+
+    <hr style="margin: 32px 0 8px; border: none; border-top: 1px solid #e5e7eb;" />
+    <h1 style="font-size: 17px;">个人信息（用于针对性推荐）</h1>
+    <p class="hint">选填。可以直接粘贴简历，也可以写一段话介绍自己——做什么工作、擅长什么、有哪些资源、对什么感兴趣。AI 会结合这些信息做针对性推荐。内容仅保存在本机，只在主动分析时发送给 DeepSeek；请勿填写不愿透露的敏感信息。</p>
+
+    <div class="field">
+      <label for="profile-text">自我介绍 / 简历</label>
+      <textarea id="profile-text" rows="8" placeholder="例如：我做跨境电商运营 5 年，擅长选品和供应链，有一点启动资金，对 AI 工具感兴趣……（也可以直接把简历文字粘贴进来）"></textarea>
+      <div class="counter" id="profile-count"></div>
+    </div>
+
+    <button id="save-btn-2" class="primary">保存</button>
+
+    <hr style="margin: 32px 0 8px; border: none; border-top: 1px solid #e5e7eb;" />
+    <h1 style="font-size: 17px;">分析历史</h1>
+    <p class="hint">最近 50 次分析记录，仅保存在本机，与工具栏弹窗里的是同一份。每条记录分为"事件"（当时选中的文字）和"商机"两部分：记录默认只显示事件和结果状态，点击一条记录才会展开它下面的商机，再点某条商机可以看详情。</p>
+
+    <div id="history-list" class="skh-records" style="margin-top: 10px;"></div>
+    <div id="history-empty" class="skh-empty" hidden>暂无分析记录</div>
+
+    <div class="row">
+      <button type="button" id="history-clear" class="skh-clear">清除全部历史</button>
+    </div>
+
+    <div class="build">build 2026-12-05.9</div>
+
+    <script src="../lib/constants.js"></script>
+    <script src="../lib/copy-format.js"></script>
+    <script src="../lib/history-view.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

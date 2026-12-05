@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>分析历史</title>
+    <link rel="stylesheet" href="../lib/history.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="head">
+      <div class="title">分析历史</div>
+      <a href="#" id="settings-link">设置</a>
+    </header>
+    <main id="list" class="list skh-records"></main>
+    <div id="empty" class="skh-empty" hidden>暂无分析记录</div>
+    <footer class="foot">
+      <button type="button" id="clear-btn" class="skh-clear">清除全部历史</button>
+    </footer>
+    <script src="../lib/constants.js"></script>
+    <script src="../lib/copy-format.js"></script>
+    <script src="../lib/history-view.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

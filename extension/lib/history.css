@@ -1,0 +1,249 @@
+/*
+ * 划词商机宝 - 分析历史视图样式（004）
+ * 工具栏弹窗（340px）与设置页（560px）共用；类名前缀 skh-，自带字号，不依赖页面默认值。
+ * 条目层级：事件标签+时间（11px 灰）→ 标题（14px 加粗）→ 状态行（12px 彩色）→ 商机分区（带底色，点击展开）
+ */
+
+.skh-records {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #1f2937;
+}
+/* 整条记录是默认折叠的 <details>：标题区常驻，商机分区点击标题区后展开 */
+.skh-record {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.skh-record + .skh-record {
+  margin-top: 8px;
+}
+.skh-rec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.skh-rec-head::-webkit-details-marker {
+  display: none;
+}
+.skh-rec-head:hover {
+  background: #f9fafb;
+}
+.skh-head-main {
+  flex: 1;
+  min-width: 0;
+}
+.skh-record[open] > .skh-rec-head .skh-chev {
+  transform: rotate(90deg);
+}
+
+/* 分区标签（事件 / 商机）：左侧色条 + 小号加粗字，与带底色的关键词标签区分开 */
+.skh-zone {
+  flex: none;
+  padding-left: 6px;
+  border-left: 3px solid #2563eb;
+  color: #374151;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* 第一行：事件 + 时间 */
+.skh-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.skh-time {
+  margin-left: auto;
+  color: #9ca3af;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* 标题 = 当时选中的文字（事件），最多两行 */
+.skh-title {
+  margin-top: 5px;
+  color: #111827;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: break-all;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 状态行：紧跟在标题下方 */
+.skh-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.skh-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.skh-count {
+  color: #6b7280;
+}
+.skh-status-ok { color: #15803d; }
+.skh-dot-ok { background: #22c55e; }
+.skh-status-none { color: #4b5563; }
+.skh-dot-none { background: #9ca3af; }
+.skh-status-failed { color: #b91c1c; }
+.skh-dot-failed { background: #ef4444; }
+
+/* 商机分区：间距 + 底色 + 边框，与上面的事件区隔开 */
+.skh-sec {
+  margin: 0 12px 12px;
+  padding: 6px 8px;
+  background: #f9fafb;
+  border: 1px solid #eef2f7;
+  border-radius: 8px;
+}
+.skh-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 4px;
+}
+.skh-cols {
+  color: #9ca3af;
+  font-size: 12px;
+}
+.skh-sec .skh-line {
+  padding: 2px 6px 4px;
+}
+
+/* 商机行：与结果卡片一致（标题 + 难度数字，点击展开） */
+.skh-opp summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 6px;
+}
+.skh-opp summary::-webkit-details-marker {
+  display: none;
+}
+.skh-opp summary:hover {
+  background: #f3f4f6;
+}
+.skh-chev {
+  flex: none;
+  color: #9ca3af;
+  line-height: 1.5;
+  transition: transform 0.15s;
+}
+.skh-opp[open] > summary .skh-chev {
+  transform: rotate(90deg);
+}
+.skh-opp-title {
+  flex: 1;
+  color: #1f2937;
+}
+.skh-score {
+  flex: none;
+  min-width: 24px;
+  margin-top: 1px;
+  padding: 0 6px;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.skh-score-0 { background: #f3f4f6; color: #6b7280; }
+.skh-score-1 { background: #dcfce7; color: #15803d; }
+.skh-score-2 { background: #fef3c7; color: #92400e; }
+.skh-score-3 { background: #fee2e2; color: #b91c1c; }
+
+/* 展开后的详情：关键词标签 + 说明文字 */
+.skh-opp-body {
+  margin-top: 2px;
+  padding: 6px 6px 4px 20px;
+  border-top: 1px solid #e5e7eb;
+}
+.skh-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 4px;
+}
+.skh-line:first-child {
+  margin-top: 0;
+}
+.skh-tag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.skh-tag-blue { background: #dbeafe; color: #1d4ed8; }
+.skh-tag-amber { background: #fef3c7; color: #92400e; }
+.skh-tag-green { background: #dcfce7; color: #15803d; }
+.skh-tag-red { background: #fee2e2; color: #b91c1c; }
+.skh-line-text {
+  flex: 1;
+  color: #4b5563;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.skh-items {
+  flex: 1;
+  margin: 0;
+  padding-left: 16px;
+  color: #4b5563;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.skh-items li {
+  margin-top: 2px;
+}
+
+/* 空状态 / 读取失败提示、清除按钮 */
+.skh-empty {
+  padding: 20px 14px;
+  text-align: center;
+  color: #9ca3af;
+  font-size: 13px;
+}
+.skh-empty-failed {
+  color: #b91c1c;
+}
+.skh-clear {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: none;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.skh-clear:hover {
+  background: #fecaca;
+}
+.skh-clear:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.skh-clear:disabled:hover {
+  background: #fee2e2;
+}
