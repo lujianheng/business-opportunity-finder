@@ -2,9 +2,9 @@
 
 **作者**：Leo
 
-一个 Chrome / Edge 浏览器插件：在任意网页选中一段文字，即可召唤"分析商机"入口，插件调用**您自带的大模型服务**（BYOK），把选中文本中蕴含的商业机会分析成结构化清单——每条包含**机会描述、判断依据、变现方式、目标人群**。
+一个 Chrome / Edge / Firefox 浏览器插件（Safari 需要在 Mac 上自行打包，见下文"安装"）：在任意网页选中一段文字，即可召唤"分析商机"入口，插件调用**您自带的大模型服务**（BYOK），把选中文本中蕴含的商业机会分析成结构化清单——每条包含**机会描述、判断依据、变现方式、目标人群**。
 
-本项目使用 [GitHub Spec Kit](https://github.com/github/spec-kit) 以规范驱动开发（Spec-Driven Development）方式构建，完整规范与设计文档见 `specs/`（001–005）。
+本项目使用 [GitHub Spec Kit](https://github.com/github/spec-kit) 以规范驱动开发（Spec-Driven Development）方式构建，完整规范与设计文档见 `specs/`（001–006）。
 
 ## 功能
 
@@ -15,14 +15,14 @@
 - **个人信息（针对性推荐）**：在设置中用一个文本框粘贴简历或写一段自我介绍（选填），AI 会结合这些信息做针对性推荐，每条商机附带"匹配"说明——解释这条机会为什么适合您
 - **诚实反馈**：没有商机时明确说明理由，不编造
 - **一键复制**：复制单条商机或完整分析（结构化纯文本，含匹配点）
-- **历史回看**：工具栏弹窗与设置页均可查看最近 50 条分析记录（自动淘汰最旧，两处同步），支持一键清除；每条记录分为**事件**（当时选中的文字，作为标题）与**商机**两部分，标题下方一行标明"有机会 / 无机会 / 失败"；记录默认只显示这部分，点击后才展开下面的商机，再点某条商机可看详情
+- **历史回看**：工具栏弹窗与设置页均可查看最近 50 条分析记录（自动淘汰最旧，两处同步），支持清除——点两次确认：第一次点击后按钮变成红色确认提示，4 秒内再点一次才会清除，超时自动恢复；每条记录分为**事件**（当时选中的文字，作为标题）与**商机**两部分，标题下方一行标明"有机会 / 无机会 / 失败"；记录默认只显示这部分，点击后才展开下面的商机，再点某条商机可看详情
 - **隐私边界**：仅在您主动触发时发送选中文本；API 密钥与个人信息仅保存在本机
 
 ## 安装
 
 安装只需要一个文件夹——本仓库里的 **`extension/`** 文件夹，清单文件 `manifest.json` 就在它里面。先获取代码，再按您使用的浏览器操作。
 
-### 第 1 步：获取代码（Chrome 与 Edge 相同）
+### 第 1 步：获取代码（各浏览器相同）
 
 1. 在本仓库页面点绿色的 **Code** 按钮 → **Download ZIP**（熟悉 Git 的话用 `git clone` 也可以）
 2. 解压，打开解压出来的 `business-opportunity-finder-main` 文件夹，里面是这样的：
@@ -59,6 +59,38 @@
 >
 > 用不同方式（源码文件夹、压缩包、安装包）装出的扩展 ID 不同，设置与历史不互通——请只保留一份。
 
+### 第 2 步：在 Firefox 中安装
+
+Firefox 不加载文件夹，而是通过"临时加载"直接选用一个文件：
+
+1. 在地址栏输入 `about:debugging`，回车
+2. 点左侧的 **此 Firefox**
+3. 点 **临时加载附加组件…**
+4. 在弹出的窗口里，进入第 1 步的文件夹，再进入 `extension` 文件夹，**双击里面的 `manifest.json`**（如果解压过 `release/` 里的 `.zip`，也可以直接选中那个 `.zip` 文件）
+5. 列表里出现"划词商机宝"就装好了。点一下工具栏上的扩展图标（拼图），把"划词商机宝"固定到工具栏，以后在工具栏就能直接点开
+
+> **临时加载的扩展在 Firefox 重启后会自动卸载**——这是 Firefox 的规定。下次使用时按上面的步骤再加载一次即可；重新加载后请到设置页看一眼密钥是否还在，不在就重新填写。
+>
+> 以上步骤依据 Mozilla 官方文档编写，**尚未在真实的 Firefox 上实测**。如果某一步和实际界面对不上，以 Firefox 的实际界面为准（英文界面对应 **This Firefox** 和 **Load Temporary Add-on…**）。
+
+### 在 Safari 中使用（Mac）
+
+Safari 不能直接加载文件夹：需要在一台 Mac 上把扩展转换成 Safari 应用扩展，再用 Xcode 运行。下面是依据苹果官方文档整理的步骤，**尚未实测**（本项目在 Windows 上开发，无法验证 Safari）。
+
+1. 从 Mac App Store 安装 **Xcode**（免费）
+2. 把本仓库拷到 Mac 上，打开"终端"，进入仓库文件夹，运行下面的命令——它会在旁边生成一个 Xcode 工程：
+
+   ```sh
+   xcrun safari-web-extension-converter extension
+   ```
+
+3. 打开生成的 Xcode 工程并运行（目标选 **My Mac**）
+4. 打开 Safari → **设置** → **扩展**，勾选启用"划词商机宝"
+5. 当 Safari 询问是否允许它访问网站时点"允许"（之后也可以在同一个页面的下拉菜单里改成"所有网站"）——没有这一步，网页上不会出现"分析商机"入口
+6. 自己使用到此为止；想分发给其他人（上架 App Store 或直接分发），还需要加入付费的 [Apple Developer Program](https://developer.apple.com/programs/)
+
+要求：Mac 上的 Safari 17 或更高版本（清单里写的是保守值，未经实测）。
+
 ### 装不上时
 
 | 现象 | 处理 |
@@ -66,16 +98,21 @@
 | 提示"清单文件缺失或不可读取" | 选错了文件夹。要选的是 `extension` 文件夹（里面直接有 `manifest.json`），不是解压后最外层的文件夹 |
 | 找不到"加载已解压的扩展程序"按钮 | 没打开开发者模式：Chrome 在页面右上角，Edge 在左侧栏最下方 |
 | 之前装好的插件消失或报错 | 存放 `extension` 的文件夹被移动或删除了。放回原处，或按上面的步骤重新加载一次 |
+| Firefox 重启后"划词商机宝"不见了 | 正常现象：Firefox 临时加载的扩展在重启后会自动卸载。按 Firefox 的安装步骤再加载一次 |
+| Firefox 提示无法验证附加组件、拒绝安装 | 那是在安装 `.crx` 之类的安装包。本项目没有做 Mozilla 签名，请只用"临时加载附加组件"的方式 |
+| Firefox 里网页上不出现"分析商机"入口 | Firefox 没有给扩展"访问网站"的权限：打开 `about:addons` → "划词商机宝" → **权限** 选项卡，勾选访问网站的权限，再刷新网页 |
+| Safari 的"扩展"设置里找不到"划词商机宝" | Safari 不能直接加载文件夹，需要先在 Mac 上用 Xcode 打包，见上面 Safari 一节 |
+| Safari 里网页上不出现"分析商机"入口 | 没有允许扩展访问网站：到 Safari 的 设置 → 扩展 里，把"划词商机宝"的网站访问权限设为允许 |
 
 ### 其他安装文件（`release/`）
 
 | 文件 | 用途 |
 |------|------|
-| `划词商机宝-0.1.0.zip` | 与 `extension/` 内容相同：用于上传 Chrome / Edge 应用商店；也可以解压后按上面的方法加载（解压出来的文件夹里直接有 `manifest.json`） |
-| `划词商机宝-0.1.0.crx` | 安装包：部分浏览器版本允许在打开扩展管理页、开启开发者模式后，把它直接拖到页面上安装；被拒绝时请用上面的方法 |
+| `划词商机宝-0.1.0.zip` | 与 `extension/` 内容相同：用于上传 Chrome / Edge 应用商店；也可以解压后按上面的方法加载（解压出来的文件夹里直接有 `manifest.json`）；Firefox 临时加载时可以直接选用这个文件 |
+| `划词商机宝-0.1.0.crx` | 安装包：部分浏览器版本允许在打开扩展管理页、开启开发者模式后，把它直接拖到页面上安装；被拒绝时请用上面的方法。仅 Chrome 与 Edge 可用 |
 | `安装说明.txt` | 发给别人时附上 |
 
-想让别人不下载本仓库、点一下就能装上，需要把 `.zip` 发布到 [Chrome 应用商店](https://chrome.google.com/webstore/devconsole) 或 [Edge 加载项](https://partner.microsoft.com/dashboard/microsoftedge)（需注册开发者账号）。
+想让别人不下载本仓库、点一下就能装上，需要把 `.zip` 发布到 [Chrome 应用商店](https://chrome.google.com/webstore/devconsole) 或 [Edge 加载项](https://partner.microsoft.com/dashboard/microsoftedge)（需注册开发者账号）。Firefox 用户则需要发布到 [Firefox 附加组件商店](https://addons.mozilla.org/developers/)（需 Mozilla 签名，并由您本人填写数据收集声明——本项目没有做）；Safari 需要发布 Mac 应用。
 
 > 插件申请"读取网站数据"权限仅用于：① 在页面上检测您的划词并注入浮层卡片；② 把您主动触发分析时选中的文本发送到您自己配置的大模型服务。除此之外不做任何数据收集。
 
@@ -118,17 +155,22 @@ node tools/pack-extension.mjs
 
 - 选中文本**仅在您点击"分析商机"时**发送给您自己配置的模型服务（附页面标题与网址作上下文）
 - **个人信息**（简历或自我介绍）仅保存在本机，只在您主动分析时随选中文本一并发送给 DeepSeek；不填则推荐为通用商机，流程完全一致。简历中的联系方式等也会原样发送，请勿填写不愿透露的内容
-- API 密钥保存在浏览器本机存储（`chrome.storage.local`），不上传到任何第三方
+- API 密钥保存在浏览器的扩展本机存储（`storage.local`），不上传到任何第三方
 - 无账号体系、无遥测；历史记录仅存本机，可一键清除
 
 ## 开发
 
 - 目录：`extension/`（Manifest V3，纯 JavaScript，无构建步骤）
-- 自动化测试（仓库根运行）：`node tests/smoke.test.mjs`（结果解析/校验）、`node tests/test-connection.test.mjs`（后台消息链路）、`node tests/options-page.test.mjs`（设置页"点击 → 横幅"行为）、`node tests/wiring.test.mjs`（文案键引用与脚本加载接线）、`node tests/overlay.test.mjs`（结果卡片定位、拖动、折叠与排序）、`node tests/popup.test.mjs`（历史面板接线：拉取、清除、跳转设置）、`node tests/history-view.test.mjs`（历史条目版式、折叠商机、空状态与读取失败提示）、`node tests/pack.test.mjs`（打包：清单与作者、文件清单、ZIP 与 CRX3 签名）
+- 自动化测试（仓库根运行）：`node tests/smoke.test.mjs`（结果解析/校验）、`node tests/test-connection.test.mjs`（后台消息链路）、`node tests/options-page.test.mjs`（设置页"点击 → 横幅"行为）、`node tests/wiring.test.mjs`（文案键引用与脚本加载接线）、`node tests/overlay.test.mjs`（结果卡片定位、拖动、折叠与排序）、`node tests/popup.test.mjs`（历史面板接线：拉取、清除、跳转设置）、`node tests/history-view.test.mjs`（历史条目版式、折叠商机、空状态与读取失败提示、点两次确认清除）、`node tests/pack.test.mjs`（打包：清单与作者、文件清单、ZIP 与 CRX3 签名、安装说明与本文档的关键内容）、`node tests/cross-browser.test.mjs`（跨浏览器：清单的双后台声明、事件页模式下的后台与保活、Service Worker 模式不回归、复制兜底、不再依赖个别浏览器才有的行为）
+- 跨浏览器约定（Feature 006，见 `specs/006-cross-browser/`）：同一份清单同时声明 Service Worker（Chrome / Edge）与事件页（Firefox / Safari）两种后台；浏览器接口一律用 `chrome.*` 的回调形式；不使用原生确认框
 - 打包工具：`tools/pack-extension.mjs`（见上文"打包"）
 - 消息协议 / 数据模型 / LLM 契约：见 `specs/001-business-opportunity-finder/contracts/`
 - 端到端验证清单：`specs/001-business-opportunity-finder/quickstart.md`
 
 ## 兼容性
 
-Chrome 114+ / Edge 114+（桌面版）。v1 不支持 Firefox、Safari 与移动端。
+- **Chrome 121+ / Edge 121+**（桌面版）：已通过自动化测试
+- **Firefox 121+**：代码已按 Firefox 的要求适配并经 Mozilla 官方校验工具检查；**尚未在真实的 Firefox 上实测**，只能临时加载
+- **Safari 17+**（Mac，保守值）：代码已按 Safari 的要求适配；需在 Mac 上用 Xcode 打包，**尚未实测**
+
+不支持移动端（包括 iPhone / iPad 上的 Safari）。

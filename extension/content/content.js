@@ -166,19 +166,18 @@
 
   function copyText(text, btn) {
     var original = btn ? btn.textContent : null;
-    navigator.clipboard.writeText(text).then(
-      function () {
-        if (btn && original) {
-          btn.textContent = S.TEXTS.copied;
-          setTimeout(function () {
-            btn.textContent = original;
-          }, 1200);
-        }
-      },
-      function () {
-        if (btn) btn.textContent = S.TEXTS.copyFailed;
+    // 006：异步剪贴板接口不可用或被拒绝时（http 页面、Firefox / Safari），由公共库兜底复制
+    SPECKIT.copyFormat.copyToClipboard(text, document).then(function (ok) {
+      if (!btn) return;
+      if (ok && original) {
+        btn.textContent = S.TEXTS.copied;
+        setTimeout(function () {
+          btn.textContent = original;
+        }, 1200);
+      } else if (!ok) {
+        btn.textContent = S.TEXTS.copyFailed;
       }
-    );
+    });
   }
 
   overlay.setCallbacks({
@@ -199,7 +198,9 @@
       startAnalysis({ force: true });
     },
     onOpenSettings: function () {
-      chrome.runtime.sendMessage({ type: S.MSG.OPEN_OPTIONS, id: genId() });
+      chrome.runtime.sendMessage({ type: S.MSG.OPEN_OPTIONS, id: genId() }, function () {
+        void chrome.runtime.lastError; // 后台未响应时静默，不在控制台报未处理的错误
+      });
     },
     onCopyItem: function (op, btn) {
       copyText(SPECKIT.copyFormat.formatSingle(op), btn);

@@ -257,6 +257,33 @@ check(
 );
 check("install guide no longer presents the .crx as the first thing to try", !/crx   安装包（推荐/.test(guide) && !/推荐先试/.test(guide));
 
+/* ---------- 5b. 跨浏览器（006）：清单引用、安装说明与 README ---------- */
+
+const refs = manifestRefs(manifest);
+check(
+  "manifestRefs (006): the event-page scripts (background.scripts) are part of the files checked against the package",
+  Array.isArray(manifest.background.scripts) &&
+    manifest.background.scripts.length > 0 &&
+    manifest.background.scripts.every((s) => refs.includes(s)) &&
+    manifest.background.scripts[manifest.background.scripts.length - 1] === manifest.background.service_worker,
+  refs.join(",")
+);
+check(
+  "manifestRefs (006): a missing event-page script would be reported",
+  (() => {
+    const fake = { background: { service_worker: "background.js", scripts: ["lib/not-there.js", "background.js"] } };
+    return manifestRefs(fake).includes("lib/not-there.js") && manifestRefs(fake).includes("background.js");
+  })()
+);
+check(
+  "install guide (006): Firefox gets temporary-loading steps — address, tab, button, the file to pick, and the restart caveat",
+  /第 2 步（Firefox[\s\S]*about:debugging[\s\S]*此 Firefox[\s\S]*临时加载附加组件[\s\S]*manifest\.json[\s\S]*\.zip[\s\S]*重启/.test(guide)
+);
+check(
+  "install guide (006): Safari is described as Mac + Xcode only, and both Firefox and Safari are marked as not tested",
+  /Safari[\s\S]*Mac[\s\S]*Xcode/.test(guide) && (guide.match(/尚未实测/g) || []).length >= 2
+);
+
 const readme = readFileSync(join(ROOT, "README.md"), "utf8");
 check("README carries the new name and documents the pack command", readme.includes(NAME) && /node tools\/pack-extension\.mjs/.test(readme));
 check(
@@ -269,6 +296,22 @@ check(
     /最外层的 `business-opportunity-finder-main`/.test(readme)
 );
 check(".gitignore keeps the signing key out of the repository", /^release\/\*\.pem$/m.test(readFileSync(join(ROOT, ".gitignore"), "utf8")));
+check(
+  "README (006): Firefox install section with the temporary-loading steps and the restart caveat",
+  /### 第 2 步：在 Firefox 中安装[\s\S]*about:debugging[\s\S]*此 Firefox[\s\S]*临时加载附加组件[\s\S]*manifest\.json[\s\S]*重启/.test(readme)
+);
+check(
+  "README (006): the Safari section names the Mac + Xcode route and the converter command, and is marked as not tested",
+  /### 在 Safari 中使用（Mac）[\s\S]*xcrun safari-web-extension-converter[\s\S]*(?:尚未|未经)实测/.test(readme)
+);
+check(
+  "README (006): compatibility reads Chrome 121+ / Edge 121+ / Firefox 121+, and Firefox is no longer listed as unsupported",
+  /Chrome 121\+/.test(readme) && /Edge 121\+/.test(readme) && /Firefox 121\+/.test(readme) && !/不支持 Firefox/.test(readme)
+);
+check(
+  "README (006): the ninth test suite is listed in the development section",
+  /node tests\/cross-browser\.test\.mjs/.test(readme)
+);
 
 if (failed > 0) {
   console.log(failed + " pack check(s) FAILED");

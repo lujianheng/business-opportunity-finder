@@ -14,7 +14,20 @@ globalThis.importScripts = function () {
   }
 };
 globalThis.chrome = {
-  storage: { local: { get: async () => ({}), set: async () => {} } },
+  storage: {
+    local: {
+      // 006：后台以回调形式读写存储；假对象同时兼容回调与 Promise 两种用法
+      get: (keys, cb) => {
+        const out = {};
+        if (cb) cb(out);
+        return Promise.resolve(out);
+      },
+      set: (items, cb) => {
+        if (cb) cb();
+        return Promise.resolve();
+      },
+    },
+  },
   runtime: { onMessage: { addListener: () => {} }, onInstalled: { addListener: () => {} }, openOptionsPage: () => {} },
   contextMenus: { removeAll: (cb) => cb && cb(), create: () => {}, onClicked: { addListener: () => {} } },
   tabs: { sendMessage: () => Promise.resolve() },

@@ -1,10 +1,14 @@
 /*
- * 划词商机宝 - Service Worker（T004/T005/T008）
+ * 划词商机宝 - 后台脚本（T004/T005/T008）
  * 职责：存储助手、LLM 客户端、消息路由、（US1/US3 阶段扩展：右键菜单、历史写入）
+ * 运行方式（006）：Chrome / Edge 里是 Service Worker；Firefox / Safari 里是事件页
  * 契约：specs/001-business-opportunity-finder/contracts/{llm-api,messages}.md
  */
 "use strict";
-importScripts("lib/constants.js", "lib/copy-format.js");
+// Chrome / Edge 的 Service Worker 用 importScripts 加载公共库；
+// Firefox / Safari 的事件页是普通页面，没有 importScripts，公共库由清单 background.scripts 按顺序提前加载
+var isServiceWorker = typeof importScripts === "function";
+if (isServiceWorker) importScripts("lib/constants.js", "lib/copy-format.js");
 var S = self.SPECKIT;
 
 /* ================= 存储助手（T004，data-model.md） ================= */
@@ -16,21 +20,46 @@ function genId() {
   );
 }
 
-function getSettings() {
-  return chrome.storage.local
-    .get(S.STORAGE_KEYS.SETTINGS)
-    .then(function (r) {
-      return r[S.STORAGE_KEYS.SETTINGS] || null;
+/**
+ * 以回调方式读写本机存储（006）。chrome.* 的回调形式在 Chrome、Edge、Firefox、Safari 里都可用；
+ * 不带回调时的 Promise 返回值在 Firefox / Safari 里不保证存在，所以不依赖它。
+ * 出错时交给上层处理：读取得到 null，写入得到 false。
+ */
+function storageGet(keys, onDone) {
+  try {
+    chrome.storage.local.get(keys, function (items) {
+      onDone(chrome.runtime && chrome.runtime.lastError ? null : items);
     });
+  } catch (e) {
+    onDone(null);
+  }
+}
+
+function storageSet(items, onDone) {
+  try {
+    chrome.storage.local.set(items, function () {
+      onDone(!(chrome.runtime && chrome.runtime.lastError));
+    });
+  } catch (e) {
+    onDone(false);
+  }
+}
+
+function getSettings() {
+  return new Promise(function (resolve) {
+    storageGet(S.STORAGE_KEYS.SETTINGS, function (r) {
+      resolve((r && r[S.STORAGE_KEYS.SETTINGS]) || null);
+    });
+  });
 }
 
 /** 002：读取个人画像（可能为 null） */
 function getProfile() {
-  return chrome.storage.local
-    .get(S.STORAGE_KEYS.PROFILE)
-    .then(function (r) {
-      return r[S.STORAGE_KEYS.PROFILE] || null;
+  return new Promise(function (resolve) {
+    storageGet(S.STORAGE_KEYS.PROFILE, function (r) {
+      resolve((r && r[S.STORAGE_KEYS.PROFILE]) || null);
     });
+  });
 }
 
 /** data-model.md Setting.baseUrl/apiKey/model 三字段非空即视为已配置 */
@@ -47,11 +76,11 @@ function isConfigured(s) {
 }
 
 function getHistory() {
-  return chrome.storage.local
-    .get(S.STORAGE_KEYS.HISTORY)
-    .then(function (r) {
-      return r[S.STORAGE_KEYS.HISTORY] || [];
+  return new Promise(function (resolve) {
+    storageGet(S.STORAGE_KEYS.HISTORY, function (r) {
+      resolve((r && r[S.STORAGE_KEYS.HISTORY]) || []);
     });
+  });
 }
 
 /** 头部插入 + 超过 50 条从尾部淘汰（data-model.md AnalysisRecord 保留策略）；写入失败静默降级（research.md D8） */
@@ -62,7 +91,11 @@ function appendHistory(record) {
       if (list.length > S.LIMITS.HISTORY_MAX) {
         list = list.slice(0, S.LIMITS.HISTORY_MAX);
       }
-      return chrome.storage.local.set(setsHistory(list));
+      return new Promise(function (resolve) {
+        storageSet(setsHistory(list), function () {
+          resolve();
+        });
+      });
     })
     .catch(function () {
       /* 静默降级：存储失败不阻塞分析链路 */
@@ -70,7 +103,11 @@ function appendHistory(record) {
 }
 
 function clearHistory() {
-  return chrome.storage.local.set(setsHistory([])).catch(function () {});
+  return new Promise(function (resolve) {
+    storageSet(setsHistory([]), function () {
+      resolve();
+    });
+  });
 }
 
 function setsHistory(list) {
@@ -148,6 +185,34 @@ function llmError(code, status) {
   return { code: code, status: status };
 }
 
+/* ================= 保活（006） ================= */
+
+/*
+ * Firefox / Safari 的事件页空闲约 30 秒就会被回收，而一次分析最长要 90 秒。
+ * 调用扩展接口会重置空闲计时：请求进行期间每隔 KEEPALIVE_MS 调用一次不需要额外权限的 getPlatformInfo，请求结束即停。
+ * 在 Chrome / Edge 的 Service Worker 里这样做同样无害。
+ */
+var keepAliveTimer = null;
+
+function startKeepAlive() {
+  if (keepAliveTimer) return;
+  keepAliveTimer = setInterval(function () {
+    try {
+      chrome.runtime.getPlatformInfo(function () {
+        void chrome.runtime.lastError;
+      });
+    } catch (e) {
+      /* 接口不可用或后台正在关闭：忽略，下一拍再试 */
+    }
+  }, S.LIMITS.KEEPALIVE_MS);
+}
+
+function stopKeepAlive() {
+  if (!keepAliveTimer) return;
+  clearInterval(keepAliveTimer);
+  keepAliveTimer = null;
+}
+
 /**
  * 发起一次对话请求。opts：{ messages, signal, maxTokens, timeoutMs, validate, jsonMode }
  *  - validate=false：连接测试，只要求非空文本，不按商机 JSON schema 校验
@@ -172,6 +237,7 @@ async function callLLM(settings, opts) {
     timedOut = true;
     controller.abort("timeout");
   }, timeoutMs);
+  startKeepAlive();
   try {
     var resp = await fetchChat(settings, messages, maxTokens, controller.signal, jsonMode);
     if (jsonMode && !resp.ok && resp.status >= 400 && resp.status < 500) {
@@ -207,6 +273,7 @@ async function callLLM(settings, opts) {
     }
     throw llmError("network");
   } finally {
+    stopKeepAlive();
     clearTimeout(timer);
   }
 }
@@ -545,24 +612,29 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
 
 /* ================= 右键菜单（T012，US1） ================= */
 
-chrome.runtime.onInstalled.addListener(function () {
+function registerMenus() {
   chrome.contextMenus.removeAll(function () {
+    void chrome.runtime.lastError; // 本来就没有菜单可删时，也照常创建
     chrome.contextMenus.create({
       id: "speckit-analyze-menu",
       title: S.TEXTS.contextMenu,
       contexts: ["selection"],
     });
   });
-});
+}
+
+chrome.runtime.onInstalled.addListener(registerMenus);
+// Chrome / Edge 的 Service Worker：只在安装、更新时注册（原有行为）。
+// Firefox / Safari 的事件页会被反复加载，浏览器重启之后菜单也需要重新注册：所以每次页面启动都注册一遍。
+if (!isServiceWorker) registerMenus();
 
 chrome.contextMenus.onClicked.addListener(function (info, tab) {
   if (info.menuItemId !== "speckit-analyze-menu") return;
   if (!tab || typeof tab.id !== "number") return;
   var payload = { type: S.MSG.TRIGGER_ANALYZE, id: genId() };
-  var p = chrome.tabs.sendMessage(tab.id, payload);
-  if (p && p.catch) {
-    p.catch(function () {
-      /* 受限页/无 content script：浏览器原生不显示菜单，此处静默 */
-    });
-  }
+  // 用回调形式（四种浏览器都支持），不依赖返回值是 Promise
+  chrome.tabs.sendMessage(tab.id, payload, function () {
+    /* 受限页 / 没有 content script 时会报错：浏览器原生不显示菜单，此处静默 */
+    void chrome.runtime.lastError;
+  });
 });

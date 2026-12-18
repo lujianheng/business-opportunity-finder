@@ -301,10 +301,17 @@ const NEEDED = [
   "skh-sec", "skh-sec-head", "skh-cols", "skh-opp", "skh-chev", "skh-opp-title", "skh-score",
   "skh-score-0", "skh-score-1", "skh-score-2", "skh-score-3", "skh-opp-body", "skh-line", "skh-line-text",
   "skh-tag", "skh-tag-blue", "skh-tag-amber", "skh-tag-green", "skh-tag-red", "skh-items",
-  "skh-empty", "skh-empty-failed", "skh-clear",
+  "skh-empty", "skh-empty-failed", "skh-clear", "skh-clear-armed",
 ];
 const noRule = NEEDED.filter((c) => !new RegExp("\\." + c + "[\\s.:,{]").test(css));
 check("styles exist for every part of the history view", noRule.length === 0, noRule.join(", "));
+check(
+  "the armed clear button visibly differs from its resting state: solid red, white text, its own hover (006)",
+  prop(".skh-clear.skh-clear-armed", "background") === "#b91c1c" &&
+    prop(".skh-clear.skh-clear-armed", "color") === "#fff" &&
+    /\.skh-clear\.skh-clear-armed:hover\s*\{[^}]*background:\s*#991b1b/.test(css),
+  rule(".skh-clear.skh-clear-armed").replace(/\s+/g, " ")
+);
 check(
   "title is visibly heavier and larger than the status line and body text",
   prop(".skh-title", "font-size") === "14px" &&
@@ -330,12 +337,17 @@ check("the title is clamped to two lines", /-webkit-line-clamp:\s*2/.test(rule("
 
 /* ---------- mount()：拉取 / 清除 / 自动刷新 / 失败提示 ---------- */
 
+/** 页面里清除按钮自带的文字（popup.html / options.html）；006 之后第一次点击会把它换成确认提示 */
+const CLEAR_LABEL = "清除全部历史";
+
 /** 装一套页面元素与 chrome 桩；resp 为空表示后台永不回音 */
-function setup(resp) {
+function setup(resp, opts) {
   const sent = [];
   const listeners = [];
   const els = { list: new FakeElement("main"), empty: new FakeElement("div"), clear: new FakeElement("button") };
   els.empty.textContent = T.historyEmpty;
+  els.clear.className = "skh-clear";
+  els.clear.textContent = CLEAR_LABEL;
   globalThis.chrome = {
     runtime: {
       lastError: undefined,
@@ -346,10 +358,14 @@ function setup(resp) {
     },
     storage: { onChanged: { addListener: (fn) => listeners.push(fn) } },
   };
-  globalThis.confirm = () => true;
-  S.historyView.mount(els, { watchdogMs: 40 });
+  // 006：清除不再依赖浏览器原生确认框；万一又用上了，这里会直接抛错
+  globalThis.confirm = () => {
+    throw new Error("history view must not call confirm() (006)");
+  };
+  S.historyView.mount(els, Object.assign({ watchdogMs: 40 }, opts));
   return { els, sent, listeners };
 }
+const isArmed = (btn) => /\bskh-clear-armed\b/.test(btn.className);
 const notice = (els) => els.empty.hidden + "|" + els.empty.className + "|" + els.empty.textContent;
 
 {
@@ -364,12 +380,19 @@ const notice = (els) => els.empty.hidden + "|" + els.empty.className + "|" + els
   );
   check("mount hides the empty state and enables the clear button while there are records", a.els.empty.hidden === true && a.els.clear.disabled === false, notice(a.els));
 
-  globalThis.confirm = () => false;
   a.els.clear.click();
-  check("mount: cancelling the confirm sends nothing and keeps the list", a.sent.length === 1 && a.els.list.children.length === 2);
-  globalThis.confirm = () => true;
+  check(
+    "mount: the first click only arms the clear button — nothing is sent and the list is untouched",
+    a.sent.length === 1 && a.els.list.children.length === 2 && a.els.clear.textContent === T.clearArmed && isArmed(a.els.clear),
+    a.sent.join(",") + " | " + a.els.clear.textContent + " | " + a.els.clear.className
+  );
   a.els.clear.click();
-  check("mount: confirmed clear sends the clear message and empties the list", a.sent.join(",") === "speckit-get-history,speckit-clear-history" && a.els.list.children.length === 0, a.sent.join(","));
+  check("mount: the second click sends the clear message and empties the list", a.sent.join(",") === "speckit-get-history,speckit-clear-history" && a.els.list.children.length === 0, a.sent.join(","));
+  check(
+    "mount: after clearing the button is back to its own label without the armed style",
+    a.els.clear.textContent === CLEAR_LABEL && !isArmed(a.els.clear),
+    a.els.clear.textContent + " | " + a.els.clear.className
+  );
   check("mount: after clearing the empty state is visible with the standard text", a.els.empty.hidden === false && a.els.empty.textContent === T.historyEmpty && a.els.empty.className === "skh-empty", notice(a.els));
   check("mount: the clear button is disabled while the history is empty", a.els.clear.disabled === true);
 
@@ -419,11 +442,41 @@ for (const [label, payload] of [
 }
 {
   const a = setup((msg, cb) => cb({ records: [MODERN] }));
-  check("mount: a clear that is not acknowledged keeps the list", (() => {
+  check("mount: a clear that is not acknowledged keeps the list and restores the button", (() => {
     chrome.runtime.sendMessage = (msg, cb) => cb({ ok: false });
     a.els.clear.click();
-    return a.els.list.children.length === 1;
+    a.els.clear.click();
+    return a.els.list.children.length === 1 && a.els.clear.textContent === CLEAR_LABEL && !isArmed(a.els.clear);
   })());
+}
+{
+  // 006：确认状态过一段时间自动取消，避免很久之后的一次误点把历史清掉
+  const a = setup((msg, cb) => cb({ records: [MODERN] }), { armedMs: 40 });
+  a.els.clear.click();
+  check("mount: the button is armed after the first click", isArmed(a.els.clear) && a.els.clear.textContent === T.clearArmed, a.els.clear.className);
+  await wait(110);
+  check(
+    "mount: the armed state cancels itself after the time-out",
+    !isArmed(a.els.clear) && a.els.clear.textContent === CLEAR_LABEL && a.sent.join(",") === "speckit-get-history",
+    a.els.clear.className + " | " + a.els.clear.textContent + " | " + a.sent.join(",")
+  );
+  a.els.clear.click();
+  check(
+    "mount: after the time-out the next click arms again instead of clearing",
+    isArmed(a.els.clear) && a.sent.join(",") === "speckit-get-history",
+    a.els.clear.className + " | " + a.sent.join(",")
+  );
+}
+{
+  // 另一入口已经把历史清空：本页的确认状态没有意义了，应当撤下并禁用按钮
+  const a = setup((msg, cb) => cb({ records: [MODERN] }));
+  a.els.clear.click();
+  a.listeners[0]({ [S.STORAGE_KEYS.HISTORY]: { newValue: [] } }, "local");
+  check(
+    "mount: history emptied from the other entry drops the armed state",
+    !isArmed(a.els.clear) && a.els.clear.textContent === CLEAR_LABEL && a.els.clear.disabled === true,
+    a.els.clear.className + " | " + a.els.clear.textContent
+  );
 }
 {
   const els = { list: new FakeElement("main"), empty: new FakeElement("div"), clear: new FakeElement("button") };

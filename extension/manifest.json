@@ -4,6 +4,7 @@
   "author": "Leo",
   "description": "在网页上选中一段文字，一键挖掘其中蕴含的商业机会。",
   "version": "0.1.0",
+  "minimum_chrome_version": "121",
   "icons": {
     "16": "assets/icons/icon16.png",
     "32": "assets/icons/icon32.png",
@@ -13,7 +14,8 @@
   "permissions": ["storage", "contextMenus"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "scripts": ["lib/constants.js", "lib/copy-format.js", "background.js"]
   },
   "content_scripts": [
     {
@@ -34,5 +36,14 @@
   "options_ui": {
     "page": "options/options.html",
     "open_in_tab": true
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "business-opportunity-finder@lujianheng",
+      "strict_min_version": "121.0"
+    },
+    "safari": {
+      "strict_min_version": "17.0"
+    }
   }
 }

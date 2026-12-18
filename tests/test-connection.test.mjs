@@ -22,15 +22,21 @@ const store = { profile: TEST_PROFILE };
 globalThis.chrome = {
   storage: {
     local: {
-      get: async (keys) => {
+      // 006：后台以回调形式读写存储；假对象同时兼容回调与 Promise 两种用法
+      get: (keys, cb) => {
         // 供 handleAnalyze 读取配置与画像（真实环境中用户已保存）
         const wanted = Array.isArray(keys) ? keys : [keys];
         const out = {};
         if (wanted.indexOf("settings") !== -1) out.settings = SETTINGS;
         if (wanted.indexOf("profile") !== -1 && store.profile) out.profile = store.profile;
-        return out;
+        if (cb) cb(out);
+        return Promise.resolve(out);
       },
-      set: async () => {},
+      set: (obj, cb) => {
+        Object.assign(store, obj || {});
+        if (cb) cb();
+        return Promise.resolve();
+      },
     },
   },
   runtime: {

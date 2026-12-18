@@ -105,8 +105,10 @@ class FakeNode {
   }
 }
 for (const id of ["history-list", "history-empty", "history-clear"]) els[id] = new FakeNode(id);
+// 006：清除按钮在页面里自带文字；第一次点击后换成确认提示，清除或超时后要恢复成它
+const clearLabel = /id="history-clear"[^>]*>([^<]*)</.exec(html);
+els["history-clear"].textContent = clearLabel ? clearLabel[1] : "";
 const textAll = (el) => el._text + (el.children || []).map(textAll).join("");
-globalThis.confirm = () => true;
 globalThis.document = {
   getElementById: (id) => els[id] || null,
   createElement: (tag) => new FakeNode(tag),
@@ -114,16 +116,19 @@ globalThis.document = {
 globalThis.chrome = {
   storage: {
     local: {
-      get: async (keys) => {
+      // 006：后台与设置页以回调形式读写存储。这里只提供回调形式——
+      // Firefox / Safari 的 chrome.* 不保证返回 Promise，谁用了 .then 谁就会在这里报错
+      get: (keys, cb) => {
         const wanted = Array.isArray(keys) ? keys : [keys];
         const out = {};
         for (const k of wanted) {
           if (k in store) out[k] = store[k];
         }
-        return out;
+        if (cb) cb(out);
       },
-      set: async (obj) => {
+      set: (obj, cb) => {
         Object.assign(store, obj);
+        if (cb) cb();
       },
     },
   },
@@ -339,17 +344,26 @@ check(
 );
 check("history in settings: empty state hidden and clear enabled while there are records", els["history-empty"].hidden === true && els["history-clear"].disabled === false);
 
-globalThis.confirm = () => false;
-els["history-clear"].click();
+// 006：清除历史改为点两次确认，不再调用浏览器原生确认框
+const clearBtn = els["history-clear"];
+clearBtn.click();
 await wait(30);
-check("history in settings: cancelling the confirm leaves the history untouched", store.history.length === 1 && historyList.children.length === 1);
-globalThis.confirm = () => true;
-els["history-clear"].click();
+check(
+  "history in settings: the first click only arms the clear button and leaves the history untouched",
+  store.history.length === 1 && historyList.children.length === 1 && clearBtn.textContent === T.clearArmed,
+  "stored=" + store.history.length + " | " + clearBtn.textContent
+);
+clearBtn.click();
 await waitFor(() => Array.isArray(store.history) && store.history.length === 0 && historyList.children.length === 0);
 check(
-  "history in settings: a confirmed clear goes through the real background router and empties the stored history",
+  "history in settings: the second click goes through the real background router and empties the stored history",
   store.history.length === 0 && historyList.children.length === 0,
   "stored=" + store.history.length + " cards=" + historyList.children.length
+);
+check(
+  "history in settings: the clear button is back to its own label",
+  clearBtn.textContent === (clearLabel ? clearLabel[1] : "") && !/\bskh-clear-armed\b/.test(clearBtn.className),
+  clearBtn.textContent + " | " + clearBtn.className
 );
 check(
   "history in settings: the empty state is shown afterwards and the clear button disabled",

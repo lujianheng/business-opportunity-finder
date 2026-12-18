@@ -240,6 +240,14 @@
 .skh-clear:hover {
   background: #fecaca;
 }
+/* 006：待确认状态（清除历史的第一次点击之后）：实心红底白字，与平时的浅红明显区分 */
+.skh-clear.skh-clear-armed {
+  background: #b91c1c;
+  color: #fff;
+}
+.skh-clear.skh-clear-armed:hover {
+  background: #991b1b;
+}
 .skh-clear:disabled {
   opacity: 0.5;
   cursor: default;

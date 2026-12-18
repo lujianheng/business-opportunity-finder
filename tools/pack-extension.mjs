@@ -1,8 +1,8 @@
 /*
  * 划词商机宝 - 打包工具
  * 把 extension/ 目录打成两种安装文件，输出到 release/：
- *   <名称>-<版本>.zip   应用商店上传用；也可解压后用"加载已解压的扩展程序"安装
- *   <名称>-<版本>.crx   签名安装包（CRX3），拖进浏览器的扩展管理页即可安装
+ *   <名称>-<版本>.zip   应用商店上传用；也可解压后用"加载已解压的扩展程序"安装；Firefox 可直接用它临时加载
+ *   <名称>-<版本>.crx   签名安装包（CRX3，仅 Chrome / Edge），拖进浏览器的扩展管理页即可安装
  * 并附一份"安装说明.txt"。只使用 Node 内置模块（需要 Node 22.2+：zlib.crc32）。
  *
  * 用法（仓库根目录）：node tools/pack-extension.mjs
@@ -49,9 +49,11 @@ export function listFiles(dir, base = dir, out = [], skipped = []) {
   return out;
 }
 
-/** 扩展清单引用到的各个文件（图标、后台脚本、内容脚本、弹窗页、设置页） */
+/** 扩展清单引用到的各个文件（图标、后台脚本——含事件页用的 background.scripts、内容脚本、弹窗页、设置页） */
 export function manifestRefs(manifest) {
-  const refs = [manifest.background && manifest.background.service_worker, manifest.action && manifest.action.default_popup, manifest.options_ui && manifest.options_ui.page];
+  const background = manifest.background || {};
+  const refs = [background.service_worker, manifest.action && manifest.action.default_popup, manifest.options_ui && manifest.options_ui.page];
+  refs.push(...(background.scripts || []));
   for (const icon of Object.values(manifest.icons || {})) refs.push(icon);
   for (const entry of manifest.content_scripts || []) refs.push(...(entry.js || []));
   return refs.filter(Boolean);
@@ -299,8 +301,8 @@ export function installGuide(manifest, base) {
     "作者：" + manifest.author + "    版本：" + manifest.version,
     "",
     "安装包里有两个文件：",
-    "  " + base + ".zip   压缩包：解压后加载（推荐；也是上传应用商店用的文件）",
-    "  " + base + ".crx   安装包：部分浏览器版本支持直接拖入安装，被拒绝时请用压缩包",
+    "  " + base + ".zip   压缩包：解压后加载（推荐；也是上传应用商店用的文件；Firefox 可以直接选用它）",
+    "  " + base + ".crx   安装包：部分浏览器版本支持直接拖入安装，被拒绝时请用压缩包（仅 Chrome 与 Edge；Firefox、Safari 不支持 .crx）",
     "",
     "方式一（推荐）：解压后加载",
     "第 1 步（Chrome 与 Edge 相同）",
@@ -317,6 +319,20 @@ export function installGuide(manifest, base) {
     '3. 点页面上方的"加载解压缩的扩展"',
     '4. 单击选中解压出来的文件夹，点"选择文件夹"',
     '装好后，扩展列表里会出现"' + manifest.name + '"。',
+    "第 2 步（Firefox，临时加载）",
+    "1. 在地址栏输入 about:debugging，回车",
+    '2. 点左侧的"此 Firefox"',
+    '3. 点"临时加载附加组件…"',
+    '4. 如果已按第 1 步解压：进入解压出来的文件夹，选中里面的 manifest.json；没有解压的话，直接选中 ' + base + '.zip 也可以。然后点"打开"',
+    '装好后，"临时扩展"里会出现"' + manifest.name + '"。',
+    "注意：Firefox 的临时加载在重启浏览器后会自动卸载，下次使用时按上面 4 步再加载一次即可（Firefox 的规定，长期保留需要 Mozilla 签名）。",
+    "如果加载后网页上不出现\"分析商机\"入口：打开 about:addons，进入本扩展的\"权限\"选项卡，勾选访问网站的权限，再刷新网页。",
+    "以上 Firefox 步骤依据 Mozilla 官方文档编写，尚未实测。",
+    "",
+    "Safari（只能在 Mac 上使用，需要自己打包）",
+    "1. 把扩展文件夹拷到 Mac 上，打开\"终端\"，进入它的上一级文件夹，运行：xcrun safari-web-extension-converter 扩展文件夹名",
+    '2. 用 Xcode 打开生成的工程并运行，再到 Safari 的"设置 → 扩展"里启用本扩展，并允许它访问网站（不允许的话网页上不会出现"分析商机"入口）',
+    "对外分发还需要加入付费的 Apple Developer Program。以上步骤依据苹果官方文档整理，尚未实测。",
     "",
     "方式二：直接拖入安装包（部分浏览器版本支持）",
     "1. 按上面第 2 步打开扩展管理页，并打开开发者模式",

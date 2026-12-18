@@ -110,7 +110,7 @@
 
 ## Assumptions
 
-- 目标平台为桌面版 Chrome 与 Edge（同一内核家族）；v1 不考虑 Firefox、Safari 与移动端
+- 目标平台为桌面版 Chrome 与 Edge（同一内核家族）；v1 不考虑 Firefox、Safari 与移动端（2026-12-18 更新：Feature 006 在同一份代码上加入了 Firefox 的临时加载支持与 Safari 的代码兼容，Chrome / Edge 最低版本相应提高到 121，详见 [specs/006-cross-browser/spec.md](../006-cross-browser/spec.md)；移动端仍不支持）
 - v1 在所有普通网页上提供分析入口，不提供站点黑名单/白名单开关（浏览器限制页面除外，见 Edge Cases）
 - 分析能力由大语言模型提供，采用 BYOK（用户自带 API 密钥）模式：用户在设置中选择服务类型并填入密钥；具体支持的服务商清单在规划阶段确定，规范其余部分不依赖该清单
 - v1 无账号体系，所有配置与历史仅保存在本机

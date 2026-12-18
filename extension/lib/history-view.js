@@ -154,15 +154,40 @@
   }
 
   /**
-   * 把历史视图接到页面上：拉取历史、清除、存储变化时自动刷新、读取失败提示。
-   * targets：{ list, empty, clear }（empty / clear 可省略）；opts.watchdogMs 缺省 LIMITS.HISTORY_WATCHDOG_MS。
+   * 把历史视图接到页面上：拉取历史、清除（点两次确认）、存储变化时自动刷新、读取失败提示。
+   * targets：{ list, empty, clear }（empty / clear 可省略）；
+   * opts.watchdogMs 缺省 LIMITS.HISTORY_WATCHDOG_MS，opts.armedMs 缺省 LIMITS.CLEAR_ARMED_MS（仅测试需要改）。
    */
   function mount(targets, opts) {
     var listEl = targets.list;
     var emptyEl = targets.empty;
     var clearEl = targets.clear;
     var watchdogMs = (opts && opts.watchdogMs) || SPECKIT.LIMITS.HISTORY_WATCHDOG_MS;
+    var armedMs = (opts && opts.armedMs) || SPECKIT.LIMITS.CLEAR_ARMED_MS;
     var seq = 0;
+
+    /**
+     * 006：清除不用浏览器原生 confirm()，改为"点两次"。第一次点击把按钮换成确认提示（待确认状态），
+     * armedMs 内再点一次才真正清除；超时、清除完成或历史已被清空时恢复原样。
+     */
+    var clearLabel = clearEl ? clearEl.textContent : "";
+    var armedTimer = null;
+
+    function setArmed(on) {
+      if (!clearEl) return;
+      var names = clearEl.className.split(/\s+/).filter(function (name) {
+        return name && name !== "skh-clear-armed";
+      });
+      if (on) names.push("skh-clear-armed");
+      clearEl.className = names.join(" ");
+      clearEl.textContent = on ? T.clearArmed : clearLabel;
+    }
+
+    function disarm() {
+      if (armedTimer) clearTimeout(armedTimer);
+      armedTimer = null;
+      setArmed(false);
+    }
 
     /** 消息关联 ID（非加密用途）：时间戳 + 页内自增序号 */
     function genId() {
@@ -183,6 +208,7 @@
 
     function renderAll(records) {
       if (!records || !records.length) {
+        disarm(); // 历史已空，没有可确认的清除
         showNotice(T.historyEmpty, false);
         return;
       }
@@ -216,7 +242,12 @@
 
     if (clearEl) {
       clearEl.addEventListener("click", function () {
-        if (!global.confirm(T.clearConfirm)) return;
+        if (!armedTimer) {
+          setArmed(true);
+          armedTimer = setTimeout(disarm, armedMs);
+          return;
+        }
+        disarm();
         chrome.runtime.sendMessage({ type: SPECKIT.MSG.CLEAR_HISTORY, id: genId() }, function (resp) {
           if (chrome.runtime.lastError || !resp || !resp.ok) return;
           renderAll([]);

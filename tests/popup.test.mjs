@@ -1,6 +1,6 @@
 /*
  * 历史面板（工具栏弹窗）行为测试：用极简假 DOM 加载真实的 popup.js 与共享历史视图，
- * 验证弹窗的接线——打开即拉取历史并渲染、清除（先确认）、跳转设置、读取失败时的可见提示，
+ * 验证弹窗的接线——打开即拉取历史并渲染、清除（点两次确认）、跳转设置、读取失败时的可见提示，
  * 以及页面按正确顺序加载了共享视图与样式。条目版式本身见 tests/history-view.test.mjs。
  * 运行：node tests/popup.test.mjs （仓库根）
  */
@@ -72,16 +72,26 @@ const statusOf = (rec) => partText(rec, [0, 0, 2, 1]);
 const countOf = (rec) => partText(rec, [0, 0, 2, 2]);
 const sectionOf = (rec) => partText(rec, [1]);
 
+// 006：清除按钮在页面里自带文字；第一次点击后换成确认提示，清除后要恢复成它。
+// 必须在加载脚本之前就放好，视图是在挂载时记下这句话的
+const CLEAR_LABEL = read("popup/popup.html").match(/<button[^>]*id="clear-btn"[^>]*>([^<]*)<\/button>/)[1];
+
 const els = {
   list: new FakeElement("main"),
   empty: new FakeElement("div"),
   "clear-btn": new FakeElement("button"),
   "settings-link": new FakeElement("a"),
 };
+els["clear-btn"].className = "skh-clear";
+els["clear-btn"].textContent = CLEAR_LABEL;
 globalThis.window = globalThis;
 globalThis.document = {
   getElementById: (id) => els[id] || null,
   createElement: (tag) => new FakeElement(tag),
+};
+// 006：清除不再依赖浏览器原生确认框；万一又用上了，这里会直接抛错
+globalThis.confirm = () => {
+  throw new Error("popup / history view must not call confirm() (006)");
 };
 
 const SUCCESS = {
@@ -120,9 +130,7 @@ const NOOP = {
 
 const MESSAGES = [];
 let opened = 0;
-let confirmAnswer = true;
 let transportError = false;
-globalThis.confirm = () => confirmAnswer;
 globalThis.chrome = {
   runtime: {
     lastError: undefined,
@@ -202,20 +210,28 @@ check(
   textAll(second)
 );
 
-/* ---------- 清除 ---------- */
+/* ---------- 清除（006：点两次确认，不用浏览器原生确认框） ---------- */
 
-confirmAnswer = false;
+check("popup.html: the clear button carries its label and the shared style", CLEAR_LABEL.trim().length > 0 && /id="clear-btn" class="skh-clear"/.test(read("popup/popup.html")), CLEAR_LABEL);
 els["clear-btn"].click();
-check("popup: cancelling the confirm keeps the history", MESSAGES.indexOf("speckit-clear-history") === -1 && els.list.children.length === 2, MESSAGES.join(","));
-confirmAnswer = true;
+check(
+  "popup: the first click only arms the clear button — no clear message yet",
+  MESSAGES.indexOf("speckit-clear-history") === -1 && els.list.children.length === 2 && els["clear-btn"].textContent === T.clearArmed && hasClass(els["clear-btn"], "skh-clear-armed"),
+  MESSAGES.join(",") + " | " + els["clear-btn"].textContent + " | " + els["clear-btn"].className
+);
 els["clear-btn"].click();
-check("popup: clear sends the clear-history message", MESSAGES.indexOf("speckit-clear-history") !== -1, MESSAGES.join(","));
+check("popup: the second click sends the clear-history message", MESSAGES.indexOf("speckit-clear-history") !== -1, MESSAGES.join(","));
 check(
   "popup: clearing history empties the list and shows the empty state",
   els.list.children.length === 0 && els.empty.hidden === false && els.empty.textContent === T.historyEmpty,
   JSON.stringify({ hidden: els.empty.hidden, text: els.empty.textContent })
 );
 check("popup: the clear button is disabled once the history is empty", els["clear-btn"].disabled === true);
+check(
+  "popup: the clear button is back to its own label without the armed style",
+  els["clear-btn"].textContent === CLEAR_LABEL && !hasClass(els["clear-btn"], "skh-clear-armed"),
+  els["clear-btn"].textContent + " | " + els["clear-btn"].className
+);
 
 /* ---------- 设置入口 ---------- */
 

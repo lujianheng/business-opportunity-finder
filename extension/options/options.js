@@ -1,7 +1,8 @@
 /*
  * 划词商机宝 - 设置页逻辑（T006/T007）
  * 表单校验按 data-model.md Setting.baseUrl/apiKey/model；
- * 保存直接写 chrome.storage.local（设置写入方为 options 页，历史写入方为 background，见 research.md D8）。
+ * 保存直接写 chrome.storage.local，以回调形式读写（006，Firefox / Safari 的 chrome.* 不保证返回 Promise）；
+ * 设置写入方为 options 页，历史写入方为 background，见 research.md D8。
  */
 (function () {
   "use strict";
@@ -65,10 +66,35 @@
     return profileInput.value.trim().slice(0, S.LIMITS.PROFILE_MAX);
   }
 
-  function storeProfile(p) {
+  /**
+   * 006：以回调形式读写浏览器存储。回调形式在 Chrome / Edge / Firefox / Safari 里都可用；
+   * Firefox / Safari 的 chrome.* 不保证返回 Promise。出错时 onDone 收到 null / false，不会抛异常。
+   */
+  function storageGet(keys, onDone) {
+    try {
+      chrome.storage.local.get(keys, function (items) {
+        onDone(chrome.runtime && chrome.runtime.lastError ? null : items);
+      });
+    } catch (e) {
+      onDone(null);
+    }
+  }
+
+  function storageSet(items, onDone) {
+    try {
+      chrome.storage.local.set(items, function () {
+        onDone(!(chrome.runtime && chrome.runtime.lastError));
+      });
+    } catch (e) {
+      onDone(false);
+    }
+  }
+
+  /** 把个人信息写入存储；onDone(ok) */
+  function storeProfile(p, onDone) {
     var o = {};
     o[S.STORAGE_KEYS.PROFILE] = p;
-    return chrome.storage.local.set(o);
+    storageSet(o, onDone);
   }
 
   function genId() {
@@ -116,14 +142,18 @@
   keyLink.style.display = "inline";
 
   // 载入配置与画像；历史遗留的非 DeepSeek 地址/模型自动校正为官方配置（保留已填密钥）
-  chrome.storage.local.get([S.STORAGE_KEYS.SETTINGS, S.STORAGE_KEYS.PROFILE]).then(function (r) {
-    var s = r[S.STORAGE_KEYS.SETTINGS];
-    fillProfile(r[S.STORAGE_KEYS.PROFILE]);
+  storageGet([S.STORAGE_KEYS.SETTINGS, S.STORAGE_KEYS.PROFILE], function (r) {
+    var s = r ? r[S.STORAGE_KEYS.SETTINGS] : undefined;
+    fillProfile(r ? r[S.STORAGE_KEYS.PROFILE] : undefined);
+    if (!r) {
+      setStatus(T.loadFailed, "err");
+      return;
+    }
     if (s) {
       if (s.baseUrl !== preset.baseUrl || s.model !== preset.model) {
         var o = {};
         o[S.STORAGE_KEYS.SETTINGS] = { baseUrl: preset.baseUrl, model: preset.model, apiKey: s.apiKey || "" };
-        chrome.storage.local.set(o);
+        storageSet(o, function () {});
       }
       keyInput.value = s.apiKey || "";
     }
@@ -153,10 +183,14 @@
     }
     var o = {};
     o[S.STORAGE_KEYS.SETTINGS] = s;
-    chrome.storage.local.set(o).then(function () {
-      return storeProfile(formProfile());
-    }).then(function () {
-      setStatus(T.saved, "ok");
+    storageSet(o, function (settingsOk) {
+      if (!settingsOk) {
+        setStatus(T.savedFailed + T.storageWriteFailed, "err");
+        return;
+      }
+      storeProfile(formProfile(), function (profileOk) {
+        setStatus(profileOk ? T.saved : T.savedFailed + T.storageWriteFailed, profileOk ? "ok" : "err");
+      });
     });
   }
   saveBtn.addEventListener("click", save);
@@ -177,7 +211,7 @@
       var watchdog = setTimeout(function () {
         testBtn.disabled = false;
         testBtn.textContent = T.testConnection;
-        setStatus("后台无响应：请在 chrome://extensions 重新加载本插件后重试；仍失败请把本页控制台（F12）报错发给开发者。", "err");
+        setStatus(T.backgroundNoResponse, "err");
       }, 20000);
       console.log("[划词商机宝] 测试连接：请求已发送");
       chrome.runtime.sendMessage(

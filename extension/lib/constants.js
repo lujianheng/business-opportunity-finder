@@ -43,6 +43,8 @@
     MAX_TOKENS: 4000, // 003：分析输出预算（商机字段变多，1500 不足以容纳 5 条完整 JSON）
     ANALYSIS_TIMEOUT_MS: 90000, // 003：分析超时（内容变长后 15s 不足）
     HISTORY_WATCHDOG_MS: 5000, // 004：读取历史无响应时显示失败提示的等待上限
+    KEEPALIVE_MS: 20000, // 006：请求进行期间调用扩展接口的间隔（Firefox/Safari 的事件页空闲约 30 秒会被回收）
+    CLEAR_ARMED_MS: 4000, // 006：清除历史的"再点一次确认"状态保持多久
   };
 
   /** 002：早期版本个人信息的 5 个字段（仅用于把存量数据转换成文本，见 spec 002 Edge Cases） */
@@ -108,7 +110,7 @@
     historyTitle: "分析历史",
     historyEmpty: "暂无分析记录",
     clearAll: "清除全部历史",
-    clearConfirm: "确定清除全部历史记录吗？此操作不可恢复。",
+    clearArmed: "再点一次确认清除", // 006：清除历史的第一次点击后，按钮改为这句话；不再依赖浏览器原生确认框
     // 004：历史条目的状态行（位于标题下方）；"成功"改为"有机会"
     statusSuccess: "有机会",
     statusNoOpportunity: "无机会",
@@ -136,6 +138,9 @@
     savedFailed: "保存失败：",
     testOk: "连接成功",
     loadFailed: "读取配置失败，请重试。",
+    // 006：设置页的两种失败提示。不写具体浏览器的管理页地址（Chrome / Edge / Firefox / Safari 各不相同）
+    storageWriteFailed: "写入浏览器存储失败，请重试。",
+    backgroundNoResponse: "后台无响应：请在浏览器的扩展管理页重新加载本插件后重试；仍失败请把本页控制台（F12）报错发给开发者。",
     // 结果横幅兜底文案：带结果类型却缺少文字时显示，避免静默无反馈
     statusFallbackOk: "操作成功",
     statusFallbackErr: "操作失败",

@@ -2,7 +2,8 @@
  * 静态接线测试：防止"引用了不存在的东西"这类静默缺陷。
  *  1) 源码引用的 SPECKIT 常量键（TEXTS / MSG / LIMITS / STORAGE_KEYS / PRESETS）必须在 constants.js 中定义
  *  2) 每个脚本用到的能力，必须由其所属入口在它之前加载的脚本提供
- *     （入口 = HTML 的 <script src>、manifest 的 content_scripts、background 的 importScripts）
+ *     （入口 = HTML 的 <script src>、manifest 的 content_scripts、后台的 importScripts、
+ *       以及事件页所用的 manifest background.scripts）
  *  3) 不存在未被任何入口加载的孤儿脚本
  * 运行：node tests/wiring.test.mjs （仓库根）
  */
@@ -98,8 +99,17 @@ const entries = [
   pageEntry("options/options.html"),
   pageEntry("popup/popup.html"),
   ...manifest.content_scripts.map((cs, i) => ({ name: "manifest content_scripts[" + i + "]", scripts: cs.js.slice() })),
-  { name: background + " (importScripts)", scripts: [...imported, background] },
+  // 后台有两种运行方式（006）：Service Worker 用 importScripts 加载公共库；事件页按清单 background.scripts 的顺序加载
+  { name: background + " (service worker, importScripts)", scripts: [...imported, background] },
+  { name: background + " (event page, background.scripts)", scripts: (manifest.background.scripts || []).slice() },
 ];
+
+const eventPage = (manifest.background.scripts || []).slice();
+check(
+  "the event page loads the same background file, after exactly the libraries the service worker imports",
+  eventPage.length === imported.length + 1 && eventPage[eventPage.length - 1] === background && eventPage.slice(0, -1).join("|") === imported.join("|"),
+  "background.scripts=" + eventPage.join(",") + " importScripts=" + imported.join(",")
+);
 
 /** 能力 → 提供它的脚本（正则用于判断某脚本是否用到了该能力） */
 const PROVIDERS = [
