@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 globalThis.self = globalThis;
 globalThis.importScripts = function () {
-  const base = new URL("../extension/", import.meta.url);
+  const base = new URL("../", import.meta.url);
   for (let i = 0; i < arguments.length; i++) {
     eval(readFileSync(new URL(arguments[i], base), "utf8"));
   }
@@ -52,7 +52,7 @@ globalThis.chrome = {
   tabs: { sendMessage: () => Promise.resolve() },
 };
 
-const src = readFileSync(new URL("../extension/background.js", import.meta.url), "utf8");
+const src = readFileSync(new URL("../background.js", import.meta.url), "utf8");
 eval(src);
 
 let failed = 0;

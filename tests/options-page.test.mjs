@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const ROOT = fileURLToPath(new URL("../extension/", import.meta.url));
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const read = (relPath) => readFileSync(ROOT + relPath, "utf8");
 
 let failed = 0;

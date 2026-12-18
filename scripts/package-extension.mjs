@@ -1,20 +1,21 @@
 /*
  * 划词商机宝 - 打包工具
- * 把 extension/ 目录打成两种安装文件，输出到 release/：
+ * 把允许清单（scripts/check-release.mjs 的 RELEASE_FILES）里的扩展文件打成两种安装文件，输出到 release/：
  *   <名称>-<版本>.zip   应用商店上传用；也可解压后用"加载已解压的扩展程序"安装；Firefox 可直接用它临时加载
- *   <名称>-<版本>.crx   签名安装包（CRX3，仅 Chrome / Edge），拖进浏览器的扩展管理页即可安装
+ *   <名称>-<版本>.crx   签名安装包（CRX3），拖进浏览器的扩展管理页即可安装（仅 Chrome / Edge）
  * 并附一份"安装说明.txt"。只使用 Node 内置模块（需要 Node 22.2+：zlib.crc32）。
  *
- * 用法（仓库根目录）：node tools/pack-extension.mjs
+ * 用法（仓库根目录）：npm run package    或    node scripts/package-extension.mjs
+ * 打包前会先跑一遍发布检查（npm run check 的内容），有问题就中止。
+ * release/ 是本地生成物，不提交到版本库；别人直接从 GitHub 下载整个项目文件夹就能安装。
  *
  * 签名私钥 release/package-key.pem：首次打包时自动生成，之后一直复用。它决定扩展 ID——
  * 换一把钥匙就等于另一个扩展，已安装的用户不会原地升级。请备份，不要提交到版本库。
- * 点开头的文件与目录（例如安全扫描工具留下的 extension/.mimosa/）不会被打进包里。
  * CRX3 格式依据 Chromium 的 components/crx_file/crx3.proto 与 crx_verifier.cc。
  * 签名覆盖"CRX3 SignedData\0" + 签名数据长度 + 签名数据 + ZIP，而不是只签 ZIP（否则浏览器报
  * CRX_SIGNATURE_VERIFICATION_FAILED）。
  */
-import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync, existsSync, renameSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, unlinkSync } from "node:fs";
 import { join, relative, sep, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -27,36 +28,19 @@ import {
   createPublicKey,
 } from "node:crypto";
 import { deflateRawSync, inflateRawSync, crc32 } from "node:zlib";
+import { RELEASE_FILES, checkRelease } from "./check-release.mjs";
 
 const TOOL_PATH = fileURLToPath(import.meta.url);
-const ROOT = join(dirname(TOOL_PATH), "..");
-const EXT_DIR = join(ROOT, "extension");
+/** 扩展的源码就在仓库根目录 */
+const ROOT = resolve(TOOL_PATH, "..", "..");
+const EXT_DIR = ROOT;
 const OUT_DIR = join(ROOT, "release");
 const KEY_PATH = join(OUT_DIR, "package-key.pem");
 const GUIDE_NAME = "安装说明.txt";
 
-/** 列出目录下的全部文件（路径统一用 /），跳过点开头的文件与目录；被跳过的记到 skipped 里 */
-export function listFiles(dir, base = dir, out = [], skipped = []) {
-  for (const name of readdirSync(dir).sort()) {
-    if (name.startsWith(".")) {
-      skipped.push(relative(base, join(dir, name)).split(sep).join("/"));
-      continue;
-    }
-    const full = join(dir, name);
-    if (statSync(full).isDirectory()) listFiles(full, base, out, skipped);
-    else out.push({ path: relative(base, full).split(sep).join("/"), data: readFileSync(full) });
-  }
-  return out;
-}
-
-/** 扩展清单引用到的各个文件（图标、后台脚本——含事件页用的 background.scripts、内容脚本、弹窗页、设置页） */
-export function manifestRefs(manifest) {
-  const background = manifest.background || {};
-  const refs = [background.service_worker, manifest.action && manifest.action.default_popup, manifest.options_ui && manifest.options_ui.page];
-  refs.push(...(background.scripts || []));
-  for (const icon of Object.values(manifest.icons || {})) refs.push(icon);
-  for (const entry of manifest.content_scripts || []) refs.push(...(entry.js || []));
-  return refs.filter(Boolean);
+/** 按允许清单读出扩展文件（顺序固定，同一个版本打出的包逐字节相同） */
+export function releaseFiles(root = EXT_DIR) {
+  return RELEASE_FILES.map((path) => ({ path, data: readFileSync(join(root, path)) }));
 }
 
 /** 当前时刻 → ZIP 的 DOS 日期/时间字段（只有两秒精度；这里只求合法） */
@@ -308,6 +292,7 @@ export function installGuide(manifest, base) {
     "第 1 步（Chrome 与 Edge 相同）",
     "1. 把 " + base + ".zip 解压到一个固定不变的文件夹（安装后不要移动或删除它）",
     "2. 解压出来的文件夹里直接有 manifest.json——安装时要选的就是这个文件夹本身，不要选它的上一级",
+    "   如果你是从 GitHub 下载的整个项目：解压后直接对项目文件夹做第 2 步即可，不需要再找别的文件夹",
     "第 2 步（Google Chrome）",
     "1. 在地址栏输入 chrome://extensions，回车",
     '2. 打开页面右上角的"开发者模式"',
@@ -323,14 +308,14 @@ export function installGuide(manifest, base) {
     "1. 在地址栏输入 about:debugging，回车",
     '2. 点左侧的"此 Firefox"',
     '3. 点"临时加载附加组件…"',
-    '4. 如果已按第 1 步解压：进入解压出来的文件夹，选中里面的 manifest.json；没有解压的话，直接选中 ' + base + '.zip 也可以。然后点"打开"',
+    '4. 进入解压出来的文件夹（GitHub 下载的项目也一样），选中里面的 manifest.json，点"打开"；没有解压的话，直接选中 ' + base + '.zip 也可以',
     '装好后，"临时扩展"里会出现"' + manifest.name + '"。',
     "注意：Firefox 的临时加载在重启浏览器后会自动卸载，下次使用时按上面 4 步再加载一次即可（Firefox 的规定，长期保留需要 Mozilla 签名）。",
     "如果加载后网页上不出现\"分析商机\"入口：打开 about:addons，进入本扩展的\"权限\"选项卡，勾选访问网站的权限，再刷新网页。",
     "以上 Firefox 步骤依据 Mozilla 官方文档编写，尚未实测。",
     "",
     "Safari（只能在 Mac 上使用，需要自己打包）",
-    "1. 把扩展文件夹拷到 Mac 上，打开\"终端\"，进入它的上一级文件夹，运行：xcrun safari-web-extension-converter 扩展文件夹名",
+    "1. 把项目文件夹拷到 Mac 上，打开\"终端\"，进入它的上一级文件夹，运行：xcrun safari-web-extension-converter 项目文件夹名",
     '2. 用 Xcode 打开生成的工程并运行，再到 Safari 的"设置 → 扩展"里启用本扩展，并允许它访问网站（不允许的话网页上不会出现"分析商机"入口）',
     "对外分发还需要加入付费的 Apple Developer Program。以上步骤依据苹果官方文档整理，尚未实测。",
     "",
@@ -365,16 +350,18 @@ const kb = (buf) => (buf.length / 1024).toFixed(1) + " KB";
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 
 function main() {
+  // 发布检查与 npm run check 相同（文件清单、引用、语法、疑似密钥），有问题就不打包
+  const check = checkRelease();
+  if (check.problems.length) {
+    for (const problem of check.problems) console.error("  - " + problem);
+    throw new Error("发布检查未通过（共 " + check.problems.length + " 个问题），先运行 npm run check");
+  }
   const manifest = JSON.parse(readFileSync(join(EXT_DIR, "manifest.json"), "utf8"));
   for (const key of ["name", "version", "author"]) {
     if (typeof manifest[key] !== "string" || manifest[key].trim() === "") throw new Error("manifest.json 缺少 " + key + "，不能打包");
   }
-  const skipped = [];
-  const files = listFiles(EXT_DIR, EXT_DIR, [], skipped);
+  const files = releaseFiles();
   const paths = files.map((f) => f.path);
-  for (const ref of manifestRefs(manifest)) {
-    if (paths.indexOf(ref) === -1) throw new Error("清单引用的文件不存在：" + ref);
-  }
 
   const zip = buildZip(files);
   mkdirSync(OUT_DIR, { recursive: true });
@@ -389,17 +376,17 @@ function main() {
     t.tmp = t.final + ".tmp";
     writeFileSync(t.tmp, t.buf);
   }
-  let check;
+  let inspect;
   try {
     // 自检：只看磁盘上的文件
     const zipOnDisk = readFileSync(targets[0].tmp);
-    check = inspectCrx3(readFileSync(targets[1].tmp));
-    if (!check.valid) throw new Error("安装包的签名无法验证");
-    if (!check.idMatches) throw new Error("安装包头部的扩展 ID 与公钥不一致");
-    if (check.headerHasEocdToken) throw new Error("安装包头部里出现了 ZIP 结束记录的特征字节");
-    if (!check.zip.equals(zipOnDisk)) throw new Error("安装包内嵌的 ZIP 与压缩包文件不一致");
+    inspect = inspectCrx3(readFileSync(targets[1].tmp));
+    if (!inspect.valid) throw new Error("安装包的签名无法验证");
+    if (!inspect.idMatches) throw new Error("安装包头部的扩展 ID 与公钥不一致");
+    if (inspect.headerHasEocdToken) throw new Error("安装包头部里出现了 ZIP 结束记录的特征字节");
+    if (!inspect.zip.equals(zipOnDisk)) throw new Error("安装包内嵌的 ZIP 与压缩包文件不一致");
     const entries = readZip(zipOnDisk);
-    if (entries.map((e) => e.path).join("\n") !== paths.join("\n")) throw new Error("压缩包内的文件清单与源码目录不一致");
+    if (entries.map((e) => e.path).join("\n") !== paths.join("\n")) throw new Error("压缩包内的文件清单与允许清单不一致");
   } catch (e) {
     for (const t of targets) if (existsSync(t.tmp)) unlinkSync(t.tmp);
     throw e;
@@ -413,12 +400,11 @@ function main() {
       "  " + relative(ROOT, targets[0].final) + "   " + kb(zip),
       "  " + relative(ROOT, targets[1].final) + "   " + kb(crx),
       "  " + relative(ROOT, join(OUT_DIR, GUIDE_NAME)),
-      "扩展 ID：" + check.id,
+      "扩展 ID：" + inspect.id,
       "SHA-256（zip）：" + sha256(zip),
       "SHA-256（crx）：" + sha256(crx),
     ].join("\n")
   );
-  if (skipped.length) console.log("已跳过（点开头，不打包）：" + skipped.join("、"));
 }
 
 if (process.argv[1] && resolve(process.argv[1]).toLowerCase() === resolve(TOOL_PATH).toLowerCase()) {

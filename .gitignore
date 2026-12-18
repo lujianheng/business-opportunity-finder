@@ -1,31 +1,30 @@
-# Dependencies
+# 依赖
 node_modules/
 
-# Build output
+# 构建产物与本地安装包（release/ 由 npm run package 生成：zip、crx、安装说明和签名私钥，都不提交）
 dist/
 build/
+release/
 
-# Logs
+# 日志
 *.log
 
-# Environment
+# 环境变量与密钥（真实的密钥只放在这里或系统密钥库里，绝不写进源码）
 .env
 .env*
+*.pem
+*.key
 
-# OS
+# 系统与编辑器
 .DS_Store
 Thumbs.db
-
-# Temp
-*.tmp
-*.swp
-
-# Editors
 .vscode/
 .idea/
 
-# Tooling state
-.mimosa/
+# 临时文件
+*.tmp
+*.swp
 
-# 打包用的签名私钥（决定扩展 ID，绝不能进版本库）
-release/*.pem
+# 工具状态
+.mimosa/
+.zcode/

@@ -7,12 +7,13 @@
  *  3) 不存在未被任何入口加载的孤儿脚本
  * 运行：node tests/wiring.test.mjs （仓库根）
  */
-import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
 
-const ROOT = fileURLToPath(new URL("../extension/", import.meta.url));
-const ROOT_FWD = ROOT.split("\\").join("/");
-const rel = (p) => p.split("\\").join("/").replace(ROOT_FWD, "");
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+// 扩展的源码就在仓库根目录；哪些脚本属于扩展，以发布检查（scripts/check-release.mjs）的允许清单为准
+const { RELEASE_FILES } = await import(pathToFileURL(join(ROOT, "scripts", "check-release.mjs")).href);
 const read = (relPath) => readFileSync(ROOT + relPath, "utf8");
 
 let failed = 0;
@@ -25,16 +26,7 @@ function check(name, cond, extra) {
   }
 }
 
-function walk(dir, out = []) {
-  for (const name of readdirSync(dir)) {
-    const p = dir + name;
-    if (statSync(p).isDirectory()) walk(p + "/", out);
-    else if (name.endsWith(".js")) out.push(p);
-  }
-  return out;
-}
-
-const scripts = walk(ROOT).map(rel);
+const scripts = RELEASE_FILES.filter((f) => f.endsWith(".js"));
 const source = Object.fromEntries(scripts.map((f) => [f, read(f)]));
 
 /* ---------- 1. 常量键引用 ---------- */

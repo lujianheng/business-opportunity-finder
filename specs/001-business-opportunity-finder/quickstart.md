@@ -8,14 +8,14 @@
 
 1. Chrome 121+ 或 Edge 121+（桌面版；006 起最低版本由 114 提高到 121）
 2. 一个 DeepSeek API 密钥（在 https://platform.deepseek.com/api_keys 创建；插件仅支持 DeepSeek）
-3. 实现产物位于仓库 `extension/` 目录
+3. 扩展就是仓库根目录本身（`manifest.json` 在根目录；2026-12-18 整理仓库布局前它在 `extension/` 子目录里）
 
 ## 安装与配置
 
 ```text
 1. 打开浏览器扩展管理页：chrome://extensions（Edge: edge://extensions）
 2. 开启右上角"开发者模式"
-3. 点击"加载已解压的扩展程序" → 选择仓库中的 extension/ 目录
+3. 点击"加载已解压的扩展程序" → 选择仓库根目录（直接含有 manifest.json 的那一层文件夹）
 4. 工具栏点击插件图标 → 打开设置（选项页）
 5. 粘贴 DeepSeek API 密钥（接口地址与模型已固定，无需选择；密钥栏旁的"获取 API 密钥 ↗"可直达官网）
 6. 点击"测试连接" → 期望显示"连接成功"

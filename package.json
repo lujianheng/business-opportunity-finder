@@ -1,0 +1,15 @@
+{
+  "name": "business-opportunity-finder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "划词商机宝：在网页上选中一段文字，一键挖掘其中蕴含的商业机会（自带 DeepSeek API 密钥的浏览器扩展）。",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.2"
+  },
+  "scripts": {
+    "test": "node tests/run-all.mjs",
+    "check": "node scripts/check-release.mjs",
+    "package": "node scripts/package-extension.mjs"
+  }
+}

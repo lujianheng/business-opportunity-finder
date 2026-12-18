@@ -14,7 +14,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const EXT = join(ROOT, "extension");
+const EXT = ROOT; // 扩展的源码就在仓库根目录
 const read = (p) => readFileSync(join(EXT, p), "utf8");
 const LIBS = ["lib/constants.js", "lib/copy-format.js"];
 

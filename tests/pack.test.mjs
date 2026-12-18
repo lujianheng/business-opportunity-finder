@@ -1,28 +1,22 @@
 /*
- * 打包工具测试（005）：加载真实的 tools/pack-extension.mjs，全部在内存里验证，不向磁盘写任何文件：
- *  1) 扩展清单：新名称与作者；2) 文件清单：覆盖清单引用的每个文件，且不含点开头的项；
+ * 打包与发布检查测试（005 / 仓库整理）：加载真实的 scripts/check-release.mjs 与 scripts/package-extension.mjs，
+ * 全部在内存里验证，不向磁盘写任何文件：
+ *  1) 扩展清单：名称、作者与版本；2) 文件清单：允许清单覆盖引用到的每个文件，且不含仓库里的非扩展文件；
  *  3) ZIP 写入后能读回并逐条校验；4) CRX3：签名可验证、扩展 ID 只由私钥决定、篡改可检出；
- *  5) 安装说明与文档。运行：node tests/pack.test.mjs （仓库根）
+ *  5) 发布检查、密钥扫描、安装说明与根目录文档。运行：node tests/pack.test.mjs （仓库根）
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { generateKeyPairSync, createPublicKey, createPrivateKey, sign, constants, createHash } from "node:crypto";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const {
-  listFiles,
-  manifestRefs,
-  buildZip,
-  readZip,
-  buildCrx3,
-  inspectCrx3,
-  extensionId,
-  installGuide,
-  signedMessage,
-  crx3Assemble,
-  EXT_DIR,
-} = await import(pathToFileURL(join(ROOT, "tools", "pack-extension.mjs")).href);
+const { RELEASE_FILES, REQUIRED_PUBLIC_FILES, manifestRefs, collectReferences, checkRelease, findSecrets, scanForSecrets, pageRefs, scriptRefs } =
+  await import(pathToFileURL(join(ROOT, "scripts", "check-release.mjs")).href);
+const { releaseFiles, buildZip, readZip, buildCrx3, inspectCrx3, extensionId, installGuide, signedMessage, crx3Assemble } = await import(
+  pathToFileURL(join(ROOT, "scripts", "package-extension.mjs")).href
+);
 
 let failed = 0;
 function check(name, cond, extra) {
@@ -41,21 +35,12 @@ const throws = (fn) => {
     return true;
   }
 };
-/** 页面里引用的相对路径（如 "../lib/x.js"）→ 相对扩展根目录的路径 */
-function resolveRef(fromFile, ref) {
-  const segs = fromFile.split("/").slice(0, -1);
-  for (const s of ref.split("/")) {
-    if (s === "..") segs.pop();
-    else if (s !== "." && s !== "") segs.push(s);
-  }
-  return segs.join("/");
-}
 
 const NAME = "划词商机宝";
-const manifest = JSON.parse(readFileSync(join(EXT_DIR, "manifest.json"), "utf8"));
+const manifest = JSON.parse(readFileSync(join(ROOT, "manifest.json"), "utf8"));
 const BASE = NAME + "-" + manifest.version;
 
-/* ---------- 1. 扩展清单 ---------- */
+/* ---------- 1. 扩展清单与 package.json ---------- */
 
 check(
   "manifest: the extension is named 划词商机宝, authored by Leo, with a semantic version",
@@ -63,36 +48,55 @@ check(
   JSON.stringify({ name: manifest.name, author: manifest.author, version: manifest.version })
 );
 check("manifest: the toolbar tooltip shows the same name", manifest.action.default_title === NAME, manifest.action.default_title);
-
-/* ---------- 2. 文件清单 ---------- */
-
-const skipped = [];
-const files = listFiles(EXT_DIR, EXT_DIR, [], skipped);
-const paths = files.map((f) => f.path);
-check("package lists manifest.json at the root", paths.indexOf("manifest.json") !== -1);
-const missing = manifestRefs(manifest).filter((r) => paths.indexOf(r) === -1);
-check("package contains every file the manifest references", missing.length === 0, missing.join(", "));
+const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 check(
-  "package contains no dot-prefixed file or folder (tool snapshots stay out)",
-  paths.every((p) => p.split("/").every((seg) => !seg.startsWith("."))) && skipped.indexOf(".mimosa") !== -1,
-  "skipped: " + skipped.join(",")
+  "package.json: same name and version as the manifest, MIT, private, and the three commands the README documents",
+  pkg.name === "business-opportunity-finder" &&
+    pkg.version === manifest.version &&
+    pkg.license === "MIT" &&
+    pkg.private === true &&
+    ["test", "check", "package"].every((s) => typeof pkg.scripts[s] === "string" && /^node (tests|scripts)\//.test(pkg.scripts[s])),
+  JSON.stringify({ name: pkg.name, version: pkg.version, license: pkg.license })
 );
-check("package contains neither the signing key nor build outputs", paths.every((p) => !/\.pem$|^release\/|\.tmp$/.test(p)));
+
+/* ---------- 2. 文件清单（允许清单 = 安装包的内容） ---------- */
+
+const files = releaseFiles();
+const paths = files.map((f) => f.path);
+check(
+  "the allowlist is the package: manifest.json first, grouped by role, no duplicates",
+  paths[0] === "manifest.json" && new Set(paths).size === paths.length && JSON.stringify(paths) === JSON.stringify(RELEASE_FILES),
+  paths.join(",")
+);
+check(
+  "the manifest sits at the repository root, so the downloaded project folder can be loaded as it is",
+  existsSync(join(ROOT, "manifest.json")) && !existsSync(join(ROOT, "extension", "manifest.json"))
+);
+const referenced = collectReferences(ROOT);
+const missing = referenced.filter((r) => paths.indexOf(r) === -1);
+check("package contains every local file the manifest, the pages and the background scripts reference", missing.length === 0, missing.join(", "));
+check(
+  "every script, stylesheet and page in the package is reached from some entry point (nothing stray)",
+  files.filter((f) => /\.(js|css|html)$/.test(f.path)).every((f) => referenced.includes(f.path)),
+  files.map((f) => f.path).join(",")
+);
+check(
+  "package contains nothing that is not the extension: no dot entries, no tests / specs / scripts / release files, no keys",
+  paths.every((p) => p.split("/").every((seg) => !seg.startsWith(".")) && !/^(?:tests|specs|scripts|release)\//.test(p) && !/\.pem$|\.tmp$/.test(p)),
+  paths.join(",")
+);
 check("package contains the shared history view and its stylesheet", ["lib/history-view.js", "lib/history.css"].every((p) => paths.indexOf(p) !== -1));
-const pageRefs = [];
-for (const p of paths.filter((x) => x.endsWith(".html"))) {
-  for (const m of readFileSync(join(EXT_DIR, p), "utf8").matchAll(/<(?:script|link)\s+[^>]*(?:src|href)="([^"]+)"/g)) {
-    if (!/^(https?:|#)/.test(m[1])) pageRefs.push(resolveRef(p, m[1]));
-  }
-}
-const pageMissing = pageRefs.filter((r) => paths.indexOf(r) === -1);
-check("package contains every script and stylesheet the pages reference", pageMissing.length === 0, pageMissing.join(", "));
+check(
+  "the four icons live in icons/ exactly where the manifest points",
+  ["16", "32", "48", "128"].every((size) => paths.indexOf("icons/icon" + size + ".png") !== -1 && manifest.icons[size] === "icons/icon" + size + ".png"),
+  JSON.stringify(manifest.icons)
+);
 
 const oldName = files.filter((f) => /\.(js|html|css|json)$/.test(f.path) && f.data.toString("utf8").includes("划词商机发现")).map((f) => f.path);
 check("no packaged file still carries the old name", oldName.length === 0, oldName.join(", "));
 check(
   "settings page shows the author right under the title without scrolling (static fallback in the HTML)",
-  /<h1>设置 - 划词商机宝<\/h1>\s*<p class="byline" id="about-line">[^<]*作者：Leo/.test(readFileSync(join(EXT_DIR, "options", "options.html"), "utf8"))
+  /<h1>设置 - 划词商机宝<\/h1>\s*<p class="byline" id="about-line">[^<]*作者：Leo/.test(readFileSync(join(ROOT, "options", "options.html"), "utf8"))
 );
 
 /* ---------- 3. ZIP ---------- */
@@ -236,7 +240,57 @@ check(
   })()
 );
 
-/* ---------- 5. 安装说明与文档 ---------- */
+/* ---------- 5. 发布检查、密钥扫描、安装说明与根目录文档 ---------- */
+
+const release = checkRelease(ROOT);
+check("release check passes on the repository as it is", release.problems.length === 0, release.problems.join(" | "));
+check(
+  "reference helpers: page and importScripts references are resolved relative to their own file, remote links skipped",
+  JSON.stringify(
+    pageRefs(
+      '<link rel="stylesheet" href="../lib/history.css"><script src="popup.js"></script><a href="https://example.com/x">x</a><script src="#nope"></script>',
+      "popup/popup.html"
+    )
+  ) === JSON.stringify(["lib/history.css", "popup/popup.js"]) &&
+    JSON.stringify(scriptRefs('importScripts("lib/constants.js", "lib/copy-format.js");', "background.js")) ===
+      JSON.stringify(["lib/constants.js", "lib/copy-format.js"])
+);
+check("manifestRefs: the event-page scripts (background.scripts) are reported like every other referenced file", (() => {
+  const fake = { background: { service_worker: "background.js", scripts: ["lib/not-there.js", "background.js"] } };
+  return manifestRefs(fake).includes("lib/not-there.js") && manifestRefs(fake).includes("background.js");
+})());
+
+// 密钥样本在运行时拼出来：测试文件里不出现任何形状完整的东西
+{
+  const keySample = ["sk", "a".repeat(32)].join("-");
+  const privateSample = ["-----BEGIN", "RSA", "PRIVATE", "KEY-----"].join(" ");
+  const tokenSample = ["ghp", "b".repeat(36)].join("_");
+  const text = [
+    "const clean = 1;",
+    "const config = { value: 1 };",
+    "const k = '" + keySample + "';",
+    "const p = `" + privateSample + "`;",
+    "const t = '" + tokenSample + "';",
+  ].join("\n");
+  const hits = findSecrets(text);
+  check(
+    "secret scan: a vendor-style key, a private key block and a GitHub token are found with their line numbers",
+    hits.length === 3 && hits.map((h) => h.line).join(",") === "3,4,5",
+    JSON.stringify(hits)
+  );
+  const assigned = "settings.apiKey = '" + ["not", "a", "real", "key", "0123456789abcdef"].join("-") + "';";
+  check("secret scan: a credential assigned as a string literal is found", findSecrets(assigned).length === 1);
+  check("secret scan: ordinary code, CSS class names and a Bearer header built from a variable are not mistaken for secrets", (() => {
+    const benign = [
+      "const score = S.difficultyScore(op.difficulty);",
+      ".sk-loading-hint { color: #9ca3af; }",
+      'Authorization: "Bearer " + settings.apiKey,',
+      "apiKey: keyInput.value.trim(),",
+    ].join("\n");
+    return findSecrets(benign).length === 0;
+  })());
+  check("secret scan: a file that does not exist is skipped instead of crashing", scanForSecrets(["nope/missing.js"], ROOT).length === 0);
+}
 
 const guide = installGuide(manifest, BASE);
 check(
@@ -247,7 +301,7 @@ check(
     guide.includes("\r\n") &&
     /方式一（推荐）：解压后加载/.test(guide) &&
     /方式二：直接拖入安装包/.test(guide) &&
-    guide.indexOf("方式一（推荐）") < guide.indexOf("方式二：直接拖入")
+    guide.indexOf("方式一（推荐）") < guide.indexOf("方式二：直接拖入安装包")
 );
 check(
   'install guide: Chrome and Edge each get their own steps, with the right switch position and button names, and it says which folder to pick',
@@ -256,61 +310,64 @@ check(
     /解压出来的文件夹里直接有 manifest\.json[\s\S]*不要选它的上一级/.test(guide)
 );
 check("install guide no longer presents the .crx as the first thing to try", !/crx   安装包（推荐/.test(guide) && !/推荐先试/.test(guide));
-
-/* ---------- 5b. 跨浏览器（006）：清单引用、安装说明与 README ---------- */
-
-const refs = manifestRefs(manifest);
 check(
-  "manifestRefs (006): the event-page scripts (background.scripts) are part of the files checked against the package",
-  Array.isArray(manifest.background.scripts) &&
-    manifest.background.scripts.length > 0 &&
-    manifest.background.scripts.every((s) => refs.includes(s)) &&
-    manifest.background.scripts[manifest.background.scripts.length - 1] === manifest.background.service_worker,
-  refs.join(",")
-);
-check(
-  "manifestRefs (006): a missing event-page script would be reported",
-  (() => {
-    const fake = { background: { service_worker: "background.js", scripts: ["lib/not-there.js", "background.js"] } };
-    return manifestRefs(fake).includes("lib/not-there.js") && manifestRefs(fake).includes("background.js");
-  })()
-);
-check(
-  "install guide (006): Firefox gets temporary-loading steps — address, tab, button, the file to pick, and the restart caveat",
+  "install guide: Firefox gets temporary-loading steps — address, tab, button, the file to pick, and the restart caveat",
   /第 2 步（Firefox[\s\S]*about:debugging[\s\S]*此 Firefox[\s\S]*临时加载附加组件[\s\S]*manifest\.json[\s\S]*\.zip[\s\S]*重启/.test(guide)
 );
 check(
-  "install guide (006): Safari is described as Mac + Xcode only, and both Firefox and Safari are marked as not tested",
+  "install guide: Safari is described as Mac + Xcode only, and both Firefox and Safari are marked as not tested",
   /Safari[\s\S]*Mac[\s\S]*Xcode/.test(guide) && (guide.match(/尚未实测/g) || []).length >= 2
 );
 
 const readme = readFileSync(join(ROOT, "README.md"), "utf8");
-check("README carries the new name and documents the pack command", readme.includes(NAME) && /node tools\/pack-extension\.mjs/.test(readme));
 check(
-  "README install steps: load the extension/ folder, separate steps for Chrome and Edge, and the 'manifest missing' error explained",
-  /### 第 1 步：获取代码[\s\S]*### 第 2 步：在 Google Chrome 中安装[\s\S]*chrome:\/\/extensions[\s\S]*### 第 2 步：在 Microsoft Edge 中安装[\s\S]*edge:\/\/extensions/.test(
-    readme
-  ) &&
-    (readme.match(/选中 `extension` 文件夹/g) || []).length >= 2 &&
-    /清单文件缺失或不可读取/.test(readme) &&
-    /最外层的 `business-opportunity-finder-main`/.test(readme)
+  "README: says the project folder itself is the extension, and tells Chrome / Edge to select exactly that folder",
+  /整个项目文件夹本身就是扩展/.test(readme) &&
+    /#### 在 Google Chrome 中安装[\s\S]*chrome:\/\/extensions[\s\S]*加载已解压的扩展程序[\s\S]*单击选中 `business-opportunity-finder-main` 文件夹/.test(
+      readme
+    ) &&
+    /#### 在 Microsoft Edge 中安装[\s\S]*edge:\/\/extensions[\s\S]*加载解压缩的扩展[\s\S]*单击选中 `business-opportunity-finder-main` 文件夹/.test(readme) &&
+    (readme.match(/直接含有 `manifest\.json`/g) || []).length >= 2
 );
-check(".gitignore keeps the signing key out of the repository", /^release\/\*\.pem$/m.test(readFileSync(join(ROOT, ".gitignore"), "utf8")));
+check("README: the old 'pick the extension/ subfolder' instruction is gone", !/选中 `extension` 文件夹/.test(readme) && !/## 其他安装文件/.test(readme));
+check("README: the agent-install prompt carries the repository URL", /## 让你的编程 Agent 帮你安装[\s\S]*github\.com\/lujianheng\/business-opportunity-finder/.test(readme));
 check(
-  "README (006): Firefox install section with the temporary-loading steps and the restart caveat",
-  /### 第 2 步：在 Firefox 中安装[\s\S]*about:debugging[\s\S]*此 Firefox[\s\S]*临时加载附加组件[\s\S]*manifest\.json[\s\S]*重启/.test(readme)
-);
-check(
-  "README (006): the Safari section names the Mac + Xcode route and the converter command, and is marked as not tested",
-  /### 在 Safari 中使用（Mac）[\s\S]*xcrun safari-web-extension-converter[\s\S]*(?:尚未|未经)实测/.test(readme)
+  "README: Firefox temporary loading with the restart caveat, and Safari marked as not tested",
+  /#### 在 Firefox 中安装（临时加载）[\s\S]*about:debugging[\s\S]*此 Firefox[\s\S]*临时加载附加组件[\s\S]*manifest\.json[\s\S]*重启/.test(readme) &&
+    /#### 在 Safari 中使用（Mac）[\s\S]*xcrun safari-web-extension-converter[\s\S]*(?:尚未|未经)实测/.test(readme)
 );
 check(
-  "README (006): compatibility reads Chrome 121+ / Edge 121+ / Firefox 121+, and Firefox is no longer listed as unsupported",
-  /Chrome 121\+/.test(readme) && /Edge 121\+/.test(readme) && /Firefox 121\+/.test(readme) && !/不支持 Firefox/.test(readme)
+  "README: support scope reads Chrome 121+ / Edge 121+ / Firefox 121+ and says plainly what was not tested in a real browser",
+  /Chrome 121\+/.test(readme) &&
+    /Edge 121\+/.test(readme) &&
+    /Firefox 121\+/.test(readme) &&
+    !/不支持 Firefox/.test(readme) &&
+    /尚未在真实的 Firefox 上实测/.test(readme)
 );
 check(
-  "README (006): the ninth test suite is listed in the development section",
-  /node tests\/cross-browser\.test\.mjs/.test(readme)
+  "README: documents the three check commands and the MIT license",
+  /npm test/.test(readme) && /npm run check/.test(readme) && /npm run package/.test(readme) && /## 开源许可[\s\S]*MIT/.test(readme)
+);
+
+const license = readFileSync(join(ROOT, "LICENSE"), "utf8");
+const privacy = readFileSync(join(ROOT, "PRIVACY.md"), "utf8");
+const security = readFileSync(join(ROOT, "SECURITY.md"), "utf8");
+check("root carries the regular public files", REQUIRED_PUBLIC_FILES.every((f) => readFileSync(join(ROOT, f), "utf8").trim() !== ""));
+check("LICENSE is the MIT license, credited to lujianheng (Leo)", /^MIT License/m.test(license) && /Copyright \(c\) 2026 lujianheng \(Leo\)/.test(license));
+check(
+  "PRIVACY.md names the only recipient of user data and where data is stored; SECURITY.md the private reporting route",
+  /https:\/\/api\.deepseek\.com/.test(privacy) &&
+    /storage\.local/.test(privacy) &&
+    !/api\.openai\.com|bigmodel\.cn|moonshot\.cn/.test(privacy) &&
+    /不要在公开的 Issue/.test(security) &&
+    /私下/.test(security) &&
+    /api\.deepseek\.com/.test(security)
+);
+check(
+  ".gitignore keeps the local release folder and keys out of the repository, and no release artifact is tracked any more",
+  /^release\/$/m.test(readFileSync(join(ROOT, ".gitignore"), "utf8")) &&
+    /^\*\.pem$/m.test(readFileSync(join(ROOT, ".gitignore"), "utf8")) &&
+    String((spawnSync("git", ["ls-files", "release"], { cwd: ROOT }) || {}).stdout || "").trim() === ""
 );
 
 if (failed > 0) {
