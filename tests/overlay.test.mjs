@@ -1,6 +1,7 @@
 /*
  * 浮层卡片行为测试：用极简假 DOM 加载真实的 content/overlay.js，验证卡片的初始定位、
- * 按住标题栏拖动、视口边界收敛、拖动后保持位置、关闭后复位。
+ * 拖动（007：整张卡片上没有按钮的地方都能拖）、视口边界收敛、拖动后保持位置、关闭后复位，
+ * 以及选区旁"分析商机"按钮的拖动与点击抑制（007）。
  * 运行：node tests/overlay.test.mjs （仓库根）
  * 说明：这里验证的是卡片的定位/拖动逻辑；真实浏览器里的指针事件派发与拖动手感需人工确认。
  */
@@ -163,6 +164,7 @@ const SEL = { left: 100, top: 180, right: 300, bottom: 200 }; // 选中文本的
 const shadow = () => document.body.children[0]._shadow;
 const card = () => shadow().find("sk-card");
 const head = () => card().find("sk-head");
+const entry = () => shadow().find("sk-entry");
 const pos = () => ({ left: parseFloat(card().style.left), top: parseFloat(card().style.top) });
 const same = (p, left, top) => p.left === left && p.top === top;
 
@@ -192,10 +194,11 @@ check("initial: header advertises itself as the drag handle", head().title === T
 
 /* ---------- 拖动 ---------- */
 
+// 007：拖动逻辑挂在卡片本身（整张卡片都是拖动面），所以指针捕获与移动监听都在卡片上
 head().fire("pointerdown", { clientX: 315, clientY: 215, buttons: 1 });
-check("drag: pointer is captured while dragging (keeps working outside the header)", head().hasPointerCapture(1));
+check("drag: pointer is captured while dragging (keeps working outside the header)", card().hasPointerCapture(1));
 head().fire("pointerup", { clientX: 315, clientY: 215, buttons: 0 });
-check("drag: capture released and listeners removed on drop", !head().hasPointerCapture(1) && (head()._l.pointermove || []).length === 0);
+check("drag: capture released and listeners removed on drop", !card().hasPointerCapture(1) && (card()._l.pointermove || []).length === 0);
 
 drag(315, 215, 815, 515, 4);
 check(
@@ -239,14 +242,14 @@ const beforeClosePress = pos();
 const evClose = closeBtn.fire("pointerdown", { clientX: 1100, clientY: 220, buttons: 1 });
 check(
   "close button: pressing it starts no drag and keeps its own default behaviour",
-  !evClose.defaultPrevented && !head().hasPointerCapture(1)
+  !evClose.defaultPrevented && !card().hasPointerCapture(1)
 );
 head().fire("pointermove", { clientX: 500, clientY: 400, buttons: 1 });
 head().fire("pointerup", { clientX: 500, clientY: 400, buttons: 0 });
 check("close button: card did not move", same(pos(), beforeClosePress.left, beforeClosePress.top), JSON.stringify(pos()));
 
 const evRight = head().fire("pointerdown", { clientX: 820, clientY: 220, button: 2, buttons: 2 });
-check("non-primary mouse button is ignored", !evRight.defaultPrevented && !head().hasPointerCapture(1));
+check("non-primary mouse button is ignored", !evRight.defaultPrevented && !card().hasPointerCapture(1));
 head().fire("pointerup", { clientX: 820, clientY: 220, buttons: 0 });
 
 head().fire("pointerdown", { clientX: 820, clientY: 220, buttons: 1 });
@@ -278,7 +281,7 @@ check(
   "missed pointerup: drag ends once the button is released (card stops following the pointer)",
   same(whileDragging, expectedDragged.left, expectedDragged.top) &&
     same(pos(), expectedDragged.left, expectedDragged.top) &&
-    (head()._l.pointermove || []).length === 0,
+    (card()._l.pointermove || []).length === 0,
   JSON.stringify({ whileDragging, expectedDragged, after: pos() })
 );
 
@@ -438,6 +441,113 @@ card().offsetHeight = 300;
 items()[0].fire("toggle");
 check("003: collapsing does not throw the card off-screen", pos().top >= 8 && pos().top <= 720 - 300 - 8, JSON.stringify(pos()));
 
+/* ---------- 007：整张卡片可拖、选区旁的按钮可拖、位置不记忆 ---------- */
+
+overlay.closeCard();
+card().offsetHeight = 300;
+overlay.showResults(SEL, { opportunities: OPPS });
+check("007 (setup): results card anchored below-right of the selection", same(pos(), 310, 210), JSON.stringify(pos()));
+
+// 从一条商机的详情区（没有按钮的地方）按下：拖动开始，页面文字不会被选中
+const bodyPress = items()[1].find("sk-item-body").fire("pointerdown", { clientX: 330, clientY: 260, buttons: 1 });
+check(
+  "007 card: pressing on the body (not the header) starts a drag and cancels text selection",
+  bodyPress.defaultPrevented && card().hasPointerCapture(1),
+  JSON.stringify({ prevented: bodyPress.defaultPrevented, captured: card().hasPointerCapture(1) })
+);
+card().fire("pointermove", { clientX: 430, clientY: 360, buttons: 1 });
+card().fire("pointerup", { clientX: 430, clientY: 360, buttons: 0 });
+check("007 card: dragging from the body moves the card by the same distance", same(pos(), 410, 310), JSON.stringify(pos()));
+
+// 有自身点击行为的元素不是拖动把手
+const beforeControls = pos();
+const press = { clientX: 430, clientY: 330, buttons: 1 };
+const controlPresses = [
+  items()[0].children[0].fire("pointerdown", press), // 折叠标题行
+  items()[1].find("sk-copy").fire("pointerdown", press), // 复制按钮
+  card().find("sk-sort").fire("pointerdown", press),
+  card().find("sk-close").fire("pointerdown", press),
+];
+check(
+  "007 card: buttons and collapsible row headers keep their own behaviour (no drag, default not cancelled)",
+  controlPresses.every((e) => !e.defaultPrevented) && !card().hasPointerCapture(1),
+  JSON.stringify(controlPresses.map((e) => e.defaultPrevented))
+);
+card().fire("pointermove", { clientX: 600, clientY: 450, buttons: 1 });
+card().fire("pointerup", { clientX: 600, clientY: 450, buttons: 0 });
+check("007 card: …and the card does not move", same(pos(), beforeControls.left, beforeControls.top), JSON.stringify(pos()));
+
+// 内容区出现滚动条时：按在滚动条上是在滚动，不是拖卡片
+const cardBody = card().find("sk-body");
+cardBody.style.left = "410";
+cardBody.style.top = "222";
+cardBody.clientWidth = 336;
+cardBody.clientHeight = 200;
+const barPress = cardBody.fire("pointerdown", { clientX: 410 + 336 + 6, clientY: 300, buttons: 1 });
+check("007 card: the content area's scrollbar is for scrolling, not for dragging", !barPress.defaultPrevented && !card().hasPointerCapture(1));
+const insidePress = cardBody.fire("pointerdown", { clientX: 420, clientY: 300, buttons: 1 });
+check(
+  "007 card: the same content area, pressed away from the scrollbar, is a drag handle",
+  insidePress.defaultPrevented && card().hasPointerCapture(1)
+);
+card().fire("pointerup", { clientX: 420, clientY: 300, buttons: 0 });
+cardBody.style.left = "0";
+cardBody.style.top = "0";
+cardBody.clientWidth = 0;
+cardBody.clientHeight = 0;
+
+// 选区旁的"分析商机"按钮
+const entryBtn = entry();
+entryBtn.offsetWidth = 90;
+entryBtn.offsetHeight = 30;
+const entryPos = () => ({ left: parseFloat(entryBtn.style.left), top: parseFloat(entryBtn.style.top) });
+overlay.showEntryAt(SEL);
+check("007 entry: anchored just below-right of the selection", entryPos().left === 308 && entryPos().top === 206, JSON.stringify(entryPos()));
+check("007 entry: hover hint says it can be clicked and dragged", typeof T.entryHint === "string" && entryBtn.title === T.entryHint, String(entryBtn.title));
+
+let entryClicks = 0;
+overlay.setCallbacks({
+  onEntryClick: () => {
+    entryClicks += 1;
+  },
+});
+const entryPress = entryBtn.fire("pointerdown", { clientX: 320, clientY: 215, buttons: 1 });
+check("007 entry: pressing it captures the pointer and cancels text selection on the page", entryPress.defaultPrevented && entryBtn.hasPointerCapture(1));
+entryBtn.fire("pointermove", { clientX: 321, clientY: 216, buttons: 1 });
+entryBtn.fire("pointerup", { clientX: 321, clientY: 216, buttons: 0 });
+entryBtn.fire("click");
+check(
+  "007 entry: a press that barely moved is still a click (analysis starts, the button stays)",
+  entryClicks === 1 && entryPos().left === 308 && entryPos().top === 206,
+  JSON.stringify({ entryClicks, p: entryPos() })
+);
+
+entryBtn.fire("pointerdown", { clientX: 320, clientY: 215, buttons: 1 });
+entryBtn.fire("pointermove", { clientX: 420, clientY: 315, buttons: 1 });
+check("007 entry: dragging moves the button with the pointer", entryPos().left === 408 && entryPos().top === 306, JSON.stringify(entryPos()));
+entryBtn.fire("pointerup", { clientX: 420, clientY: 315, buttons: 0 });
+entryBtn.fire("click");
+check("007 entry: the click that ends a drag does not start an analysis", entryClicks === 1, "clicks=" + entryClicks);
+entryBtn.fire("click");
+check("007 entry: the next real click works again", entryClicks === 2, "clicks=" + entryClicks);
+
+entryBtn.fire("pointerdown", { clientX: 450, clientY: 320, buttons: 1 });
+entryBtn.fire("pointermove", { clientX: 1900, clientY: 1200, buttons: 1 });
+entryBtn.fire("pointerup", { clientX: 1900, clientY: 1200, buttons: 0 });
+entryBtn.fire("click");
+check(
+  "007 entry: the button cannot be dragged out of the viewport",
+  entryPos().left === 1280 - 90 - 8 && entryPos().top === 720 - 30 - 8 && entryClicks === 2,
+  JSON.stringify({ p: entryPos(), entryClicks })
+);
+
+overlay.showEntryAt({ left: 600, top: 500, right: 800, bottom: 520 });
+check(
+  "007 entry: a new selection re-anchors the button next to it (the dragged spot is not remembered)",
+  entryPos().left === 808 && entryPos().top === 526,
+  JSON.stringify(entryPos())
+);
+
 /* ---------- 样式 ---------- */
 
 const styleText = shadow().children[0].textContent;
@@ -447,6 +557,7 @@ check(
   /cursor:\s*move/.test(headRule) && /user-select:\s*none/.test(headRule),
   headRule
 );
+check("007 style: the entry button accepts touch drags", /\.sk-entry\s*\{[^}]*touch-action:\s*none/.test(styleText));
 check(
   "003: styles exist for collapsible rows, score chips, tinted keyword tags, the sort header and the taller card",
   /\.sk-item\[open\] > summary \.sk-chev/.test(styleText) &&

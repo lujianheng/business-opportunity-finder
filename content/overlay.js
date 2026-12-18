@@ -2,6 +2,7 @@
  * 划词商机宝 - 浮层 UI（T010）
  * 入口按钮 + 浮层卡片，Shadow DOM 样式隔离（research.md D3）。
  * 行为（划词检测、消息流程）在 content/content.js，通过下方公开 API 调用。
+ * 拖动（007）：选区旁的入口按钮和整张结果卡片都能按住拖动，位置只在当时有效、不记忆。
  * 依赖：lib/constants.js
  */
 (function () {
@@ -16,7 +17,9 @@
   var shadow = null;
   var entryBtn = null;
   var card = null;
+  var cardBody = null; // 卡片的内容区（可滚动），用来判断按下点是否在滚动条上
   var cardMoved = false; // 用户拖动过卡片：本次展示期间保持其放置的位置，关闭后复位（spec 001 FR-011）
+  var entryDragged = false; // 007：入口按钮这次按压是否拖动过——拖动过，紧随其后的那次点击就不算点击
   var callbacks = {
     onEntryClick: null,
     onClose: null,
@@ -50,7 +53,7 @@
     "  position: fixed; z-index: " + MAX_Z + ";",
     "  padding: 5px 12px; border-radius: 999px; border: none;",
     "  background: #2563eb; color: #fff; font-size: 13px; line-height: 1.4;",
-    "  cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.25); user-select: none;",
+    "  cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.25); user-select: none; touch-action: none;",
     "}",
     ".sk-entry:hover { background: #1d4ed8; }",
     ".sk-card {",
@@ -119,14 +122,29 @@
     entryBtn.type = "button";
     entryBtn.className = "sk-entry";
     entryBtn.textContent = T.entryButton;
+    entryBtn.title = T.entryHint; // 007：悬停提示——既能点，也能按住拖
     entryBtn.style.display = "none";
     entryBtn.addEventListener("mousedown", function (e) {
       e.stopPropagation();
       e.preventDefault();
     });
+    entryBtn.addEventListener("pointerdown", function () {
+      entryDragged = false; // 每次新的按压从头算起
+    });
     entryBtn.addEventListener("click", function (e) {
       e.stopPropagation();
+      // 007：拖动结束时浏览器会补发一次点击，那一下不算点击
+      if (entryDragged) {
+        entryDragged = false;
+        return;
+      }
       if (callbacks.onEntryClick) callbacks.onEntryClick();
+    });
+    // 007：小按钮可以按住拖到别处。拖过的位置只在当前选区有效——选区一变，它重新出现在选区旁
+    makeDraggable(entryBtn, {
+      onDragged: function () {
+        entryDragged = true;
+      },
     });
     shadow.appendChild(entryBtn);
   }
@@ -137,6 +155,15 @@
     card.style.display = "none";
     card.addEventListener("mousedown", function (e) {
       e.stopPropagation();
+    });
+    // 007：整张卡片都是拖动面——按住没有按钮的地方就能拖（标题栏、正文都行）
+    makeDraggable(card, {
+      skip: function (e) {
+        return isControl(e.target) || onScrollbar(e);
+      },
+      onDragged: function () {
+        cardMoved = true; // 拖动过：本次展示期间（含重试、状态切换）保持用户放置的位置
+      },
     });
     shadow.appendChild(card);
   }
@@ -186,14 +213,19 @@
     el.style.top = Math.max(margin, y) + "px";
   }
 
-  /* ---------- 卡片拖动：按住标题栏拖到任意位置（spec 001 FR-011） ---------- */
+  /* ---------- 拖动（spec 001 FR-011；007 起结果卡片与入口按钮共用） ---------- */
 
-  function makeDraggable(head, close) {
-    head.setAttribute("title", T.dragHint);
-    head.addEventListener("pointerdown", function (e) {
-      if (e.button !== 0 || e.target === close) return; // 只响应左键；在关闭按钮上按下不触发拖动
+  /**
+   * 让一个浮层元素可以按住拖动，位置始终收敛在视口内。
+   * opts.skip(e)：按下点不能当拖动起点时返回 true（按钮、折叠标题、滚动条等）；
+   * opts.onDragged()：指针第一次真正移动后调用（卡片用它记住"用户放的位置"，按钮用它区分拖动与点击）。
+   */
+  function makeDraggable(el, opts) {
+    opts = opts || {};
+    el.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0 || (opts.skip && opts.skip(e))) return; // 只响应主指针；有自己的点击行为的地方不拖
       e.preventDefault(); // 不选中页面文字、不改变焦点
-      var box = card.getBoundingClientRect();
+      var box = el.getBoundingClientRect();
       var startX = e.clientX;
       var startY = e.clientY;
       var startLeft = box.left;
@@ -202,7 +234,7 @@
 
       function onMove(ev) {
         if (!(ev.buttons & 1)) {
-          // 没收到抬起事件（极端情况）：以"左键已松开"为准结束拖动，避免卡片一直跟着鼠标
+          // 没收到抬起事件（极端情况）：以"左键已松开"为准结束拖动，避免一直跟着鼠标
           onUp(ev);
           return;
         }
@@ -211,31 +243,51 @@
         if (!dragged) {
           if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return; // 手抖不算拖动
           dragged = true;
-          cardMoved = true; // 拖动过：本次展示期间（含重试、状态切换）保持用户放置的位置
+          if (opts.onDragged) opts.onDragged();
         }
-        var pos = clampToViewport(startLeft + dx, startTop + dy, card.offsetWidth, card.offsetHeight);
-        card.style.left = pos.x + "px";
-        card.style.top = pos.y + "px";
+        var pos = clampToViewport(startLeft + dx, startTop + dy, el.offsetWidth, el.offsetHeight);
+        el.style.left = pos.x + "px";
+        el.style.top = pos.y + "px";
       }
 
       function onUp(ev) {
-        head.removeEventListener("pointermove", onMove);
-        head.removeEventListener("pointerup", onUp);
-        head.removeEventListener("pointercancel", onUp);
-        if (head.hasPointerCapture && head.hasPointerCapture(ev.pointerId)) {
-          head.releasePointerCapture(ev.pointerId);
+        el.removeEventListener("pointermove", onMove);
+        el.removeEventListener("pointerup", onUp);
+        el.removeEventListener("pointercancel", onUp);
+        if (el.hasPointerCapture && el.hasPointerCapture(ev.pointerId)) {
+          el.releasePointerCapture(ev.pointerId);
         }
       }
 
-      head.addEventListener("pointermove", onMove);
-      head.addEventListener("pointerup", onUp);
-      head.addEventListener("pointercancel", onUp);
+      el.addEventListener("pointermove", onMove);
+      el.addEventListener("pointerup", onUp);
+      el.addEventListener("pointercancel", onUp);
       try {
-        head.setPointerCapture(e.pointerId); // 指针移出标题栏甚至窗口外，仍能收到移动/抬起事件
+        el.setPointerCapture(e.pointerId); // 指针移出元素甚至窗口外，仍能收到移动/抬起事件
       } catch (_) {
         /* 环境不支持指针捕获时退化为普通监听 */
       }
     });
+  }
+
+  /** 按下点是否落在"自己有点击行为"的元素上：从按下点向上找到卡片为止，途中有按钮、折叠标题、链接、输入框就算 */
+  function isControl(node) {
+    var n = node;
+    while (n && n !== card) {
+      var tag = n.tagName ? String(n.tagName).toUpperCase() : "";
+      if (tag === "BUTTON" || tag === "SUMMARY" || tag === "A" || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+        return true;
+      }
+      n = n.parentNode;
+    }
+    return false;
+  }
+
+  /** 按下点是否落在卡片内容区的滚动条上：拖滚动条是在滚动，不是在拖卡片 */
+  function onScrollbar(e) {
+    if (!cardBody || !(cardBody.clientWidth > 0) || !(cardBody.clientHeight > 0)) return false;
+    var box = cardBody.getBoundingClientRect();
+    return e.clientX >= box.left + cardBody.clientWidth || e.clientY >= box.top + cardBody.clientHeight;
   }
 
   function buildHead(titleText) {
@@ -258,10 +310,11 @@
     head.appendChild(title);
     head.appendChild(close);
     card.appendChild(head);
-    makeDraggable(head, close);
+    head.setAttribute("title", T.dragHint);
     var body = document.createElement("div");
     body.className = "sk-body";
     card.appendChild(body);
+    cardBody = body;
     return body;
   }
 
