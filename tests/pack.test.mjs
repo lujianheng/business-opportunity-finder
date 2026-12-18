@@ -240,16 +240,34 @@ check(
 
 const guide = installGuide(manifest, BASE);
 check(
-  "install guide names both package files, both install routes, the author, and uses Windows line endings",
+  "install guide names both package files and the author, puts extract-and-load first, and uses Windows line endings",
   guide.includes(BASE + ".crx") &&
     guide.includes(BASE + ".zip") &&
-    /方式一[\s\S]*chrome:\/\/extensions[\s\S]*方式二[\s\S]*加载已解压的扩展程序/.test(guide) &&
     guide.includes("作者：Leo") &&
-    guide.includes("\r\n")
+    guide.includes("\r\n") &&
+    /方式一（推荐）：解压后加载/.test(guide) &&
+    /方式二：直接拖入安装包/.test(guide) &&
+    guide.indexOf("方式一（推荐）") < guide.indexOf("方式二：直接拖入")
 );
+check(
+  'install guide: Chrome and Edge each get their own steps, with the right switch position and button names, and it says which folder to pick',
+  /第 2 步（Google Chrome）[\s\S]*chrome:\/\/extensions[\s\S]*右上角的"开发者模式"[\s\S]*加载已解压的扩展程序/.test(guide) &&
+    /第 2 步（Microsoft Edge）[\s\S]*edge:\/\/extensions[\s\S]*左侧栏最下方的"开发人员模式"[\s\S]*加载解压缩的扩展/.test(guide) &&
+    /解压出来的文件夹里直接有 manifest\.json[\s\S]*不要选它的上一级/.test(guide)
+);
+check("install guide no longer presents the .crx as the first thing to try", !/crx   安装包（推荐/.test(guide) && !/推荐先试/.test(guide));
 
 const readme = readFileSync(join(ROOT, "README.md"), "utf8");
 check("README carries the new name and documents the pack command", readme.includes(NAME) && /node tools\/pack-extension\.mjs/.test(readme));
+check(
+  "README install steps: load the extension/ folder, separate steps for Chrome and Edge, and the 'manifest missing' error explained",
+  /### 第 1 步：获取代码[\s\S]*### 第 2 步：在 Google Chrome 中安装[\s\S]*chrome:\/\/extensions[\s\S]*### 第 2 步：在 Microsoft Edge 中安装[\s\S]*edge:\/\/extensions/.test(
+    readme
+  ) &&
+    (readme.match(/选中 `extension` 文件夹/g) || []).length >= 2 &&
+    /清单文件缺失或不可读取/.test(readme) &&
+    /最外层的 `business-opportunity-finder-main`/.test(readme)
+);
 check(".gitignore keeps the signing key out of the repository", /^release\/\*\.pem$/m.test(readFileSync(join(ROOT, ".gitignore"), "utf8")));
 
 if (failed > 0) {
